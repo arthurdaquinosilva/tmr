@@ -6,16 +6,16 @@ A tiny time tracker for the terminal that shows what's **running**, **paused**, 
 It has no dependencies and needs Node ≥ 22.
 
 ```
-╔════════════╤═════════════════╤════════════════╤═══════╤═════════════╗
-║ Status     │ Task            │ Description    │ Dates │    Duration ║
-╟────────────┼─────────────────┼────────────────┼───────┼─────────────╢
-║ ● running  │ Database Task   │ index tuning   │ 21/11 │ 00h 36m 08s ║
-║ ‖ paused   │ Git Task        │ —              │ 21/11 │ 00h 13m 43s ║
-║ ‖ paused   │ C Compiler Task │ —              │ 21/11 │ 00h 02m 36s ║
-║ ✔ finished │ Redis Task      │ caching layer  │ 21/11 │ 00h 02m 18s ║
-╟────────────┴─────────────────┴────────────────┴───────┴─────────────╢
+╔════════════╤═══════════════════╤═══════════════╤═══════╤═════════════╗
+║ Status     │ Task              │ Description   │ Dates │    Duration ║
+╟────────────┼───────────────────┼───────────────┼───────┼─────────────╢
+║ ● running  │ Database Task     │ index tuning  │ 21/11 │ 00h 36m 08s ║
+║ ‖ paused   │ Git Task          │ —             │ 21/11 │ 00h 13m 43s ║
+║ ‖ paused   │ C Compiler Task   │ —             │ 21/11 │ 00h 02m 36s ║
+║ ✔ finished │ Redis Task        │ caching layer │ 21/11 │ 00h 02m 18s ║
+╟────────────┴───────────────────┴───────────────┴───────┴─────────────╢
 ║ 4 tasks · ● 1 running · ‖ 2 paused · ✔ 1 finished  Total 00h 54m 45s ║
-╚═════════════════════════════════════════════════════════════════════╝
+╚══════════════════════════════════════════════════════════════════════╝
 ```
 
 ## Install
