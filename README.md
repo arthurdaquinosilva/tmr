@@ -20,12 +20,18 @@ It has no dependencies and needs Node ≥ 22.
 
 ## Install
 
+From a release (pick any version on the [releases page](https://github.com/arthurdaquinosilva/tmr/releases)):
+
 ```sh
-npm install -g github:arthurdaquinosilva/tmr          # latest
-npm install -g github:arthurdaquinosilva/tmr#v1.0.0   # a specific version
+gh release download v1.0.0 -R arthurdaquinosilva/tmr -p '*.tgz' -D /tmp
+npm install -g /tmp/tmr-1.0.0.tgz
 ```
 
-Or from a clone: `git clone git@github.com:arthurdaquinosilva/tmr.git && cd tmr && npm link`.
+From a clone (handy if you want to hack on it, since `git pull` updates the command):
+
+```sh
+git clone git@github.com:arthurdaquinosilva/tmr.git && cd tmr && npm link
+```
 
 Coming from `timer` (time-tracker-cli)? Run `tmr import` to copy your tasks over. It only reads the old data, so `timer` keeps working.
 
