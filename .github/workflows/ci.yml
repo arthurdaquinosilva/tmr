@@ -1,0 +1,40 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Node ${{ matrix.node }} on ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest]
+        node: [22, 24, 26]
+        include:
+          - os: macos-latest
+            node: 24
+          - os: windows-latest
+            node: 24
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node }}
+      - run: npm test
+      - name: Smoke test the CLI
+        shell: bash
+        env:
+          TMR_HOME: ${{ runner.temp }}/tmr
+        run: |
+          node bin/tmr.js --version
+          node bin/tmr.js start "CI task" "smoke test"
+          node bin/tmr.js report
+          node bin/tmr.js finish
+          node bin/tmr.js export -f csv

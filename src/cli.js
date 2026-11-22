@@ -1,0 +1,319 @@
+import { parseArgs } from 'node:util';
+import { readFileSync } from 'node:fs';
+
+import * as cmd from './commands.js';
+import { StoreError, load, save, withLock } from './store.js';
+import { TaskError } from './tasks.js';
+import { InputError } from './time.js';
+import { c, fail, pad, setColor } from './ui.js';
+
+const pkg = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
+
+const AT = { type: 'string', short: 'a', arg: '<time>', desc: 'When it happened: 10:30, 15m (= 15 min ago), "2026-11-21 10:30"' };
+const FILTERS = {
+  status: { type: 'string', short: 's', arg: '<list>', desc: 'Only these statuses: running,paused,idle,finished' },
+  today: { type: 'boolean', short: 't', desc: 'Only time tracked today' },
+  week: { type: 'boolean', short: 'w', desc: 'Only time tracked this week' },
+  since: { type: 'string', arg: '<date>', desc: 'From date: today, yesterday, week, month, 7d, 2026-11-01, 21/11' },
+  until: { type: 'string', arg: '<date>', desc: 'Up to and including date' },
+  sort: { type: 'string', arg: '<by>', desc: 'status (default), recent, name, time' },
+};
+
+export const COMMANDS = [
+  // Tracking
+  {
+    group: 'Tracking',
+    name: 'start', aliases: ['s'], args: '<task> [description...]',
+    summary: 'Start a task (resumes it if it already exists)',
+    options: { at: AT, exclusive: { type: 'boolean', short: 'x', desc: 'Pause every other running task first' } },
+    min: 1, run: cmd.start,
+    examples: ['tmr start "Database Task" "index tuning"', 'tmr s api --at 9:15', 'tmr s api -x'],
+  },
+  {
+    group: 'Tracking',
+    name: 'switch', aliases: ['sw'], args: '<task> [description...]',
+    summary: 'Pause whatever is running and start/resume this task',
+    options: { at: AT }, min: 1, run: cmd.switchTo,
+    examples: ['tmr switch "Git Task"'],
+  },
+  {
+    group: 'Tracking',
+    name: 'pause', aliases: ['p'], args: '[task]',
+    summary: 'Pause a task (no task = pause everything running)',
+    options: { at: AT }, run: cmd.pause,
+    examples: ['tmr pause', 'tmr p api --at 15m'],
+  },
+  {
+    group: 'Tracking',
+    name: 'resume', aliases: ['unpause', 'up'], args: '[task]',
+    summary: 'Resume a paused task (no task = the last one paused)',
+    options: { at: AT }, run: cmd.resume,
+    examples: ['tmr resume', 'tmr up api'],
+  },
+  {
+    group: 'Tracking',
+    name: 'finish', aliases: ['f', 'stop'], args: '[task] [description...]',
+    summary: 'Mark a task as finished (no task = the one running)',
+    options: { at: AT }, run: cmd.finish,
+    examples: ['tmr finish api "shipped v2"', 'tmr f'],
+  },
+  {
+    group: 'Tracking',
+    name: 'cancel', aliases: ['discard'], args: '[task]',
+    summary: 'Throw away the running session (started by mistake)',
+    run: cmd.cancel,
+  },
+  {
+    group: 'Tracking',
+    name: 'status', aliases: ['st'], args: '',
+    summary: 'What is running and paused right now (default command)',
+    options: {
+      watch: { type: 'boolean', short: 'w', desc: 'Live view, refreshes every second' },
+      all: { type: 'boolean', short: 'A', desc: 'Include idle and finished tasks' },
+      short: { type: 'boolean', desc: 'One line for shell prompts / tmux (empty when idle)' },
+      json: { type: 'boolean', desc: 'Machine-readable output' },
+    },
+    max: 0, run: cmd.status, readOnly: true,
+    examples: ['tmr', 'tmr st -w', 'tmr st --short', 'tmr st --json | jq .today'],
+  },
+  // Reports
+  {
+    group: 'Reports',
+    name: 'report', aliases: ['r', 'list', 'ls'], args: '[filter]',
+    summary: 'Table of tasks with status, dates and durations',
+    options: {
+      ...FILTERS,
+      rate: { type: 'string', arg: '<n>', desc: 'Hourly rate, adds an Amount column' },
+      round: { type: 'string', arg: '<dur>', desc: 'Round each task up, e.g. 15m' },
+    },
+    max: 1, run: cmd.report, readOnly: true,
+    examples: ['tmr report', 'tmr r db', 'tmr r --today', 'tmr r -s running,paused', 'tmr r "client-*" --since month --rate 80 --round 15m'],
+  },
+  {
+    group: 'Reports',
+    name: 'log', aliases: ['l'], args: '<task>',
+    summary: 'Every session and adjustment of a task',
+    min: 1, max: 1, run: cmd.log, readOnly: true,
+  },
+  {
+    group: 'Reports',
+    name: 'export', aliases: ['e'], args: '[filter]',
+    summary: 'Export tasks as json, csv or md',
+    options: {
+      format: { type: 'string', short: 'f', arg: '<fmt>', desc: 'json (default), csv, md' },
+      output: { type: 'string', short: 'o', arg: '<file>', desc: 'Write to a file instead of stdout' },
+      ...FILTERS,
+    },
+    max: 1, run: cmd.exportTasks, readOnly: true,
+    examples: ['tmr export -f md --week', 'tmr e -f csv -o hours.csv'],
+  },
+  // Editing
+  {
+    group: 'Editing',
+    name: 'desc', aliases: ['d', 'description'], args: '<task> [text...]',
+    summary: 'Show or set the description of a task',
+    options: { clear: { type: 'boolean', desc: 'Remove the description' } },
+    min: 1, run: cmd.describe,
+  },
+  {
+    group: 'Editing',
+    name: 'rename', aliases: ['mv'], args: '<task> <new name...>',
+    summary: 'Rename a task',
+    min: 2, run: cmd.rename,
+  },
+  {
+    group: 'Editing',
+    name: 'add', aliases: [], args: '<task> <time> [note...]',
+    summary: 'Add time to a task, e.g. 1h2m3s (creates it if needed)',
+    min: 2, run: cmd.add,
+    examples: ['tmr add api 1h30m "meeting, forgot to start"'],
+  },
+  {
+    group: 'Editing',
+    name: 'sub', aliases: ['subtract'], args: '<task> <time> [note...]',
+    summary: 'Subtract time from a task',
+    min: 2, run: cmd.subtract,
+  },
+  {
+    group: 'Editing',
+    name: 'delete', aliases: ['del', 'rm'], args: '[task|filter]',
+    summary: 'Delete tasks (asks for confirmation)',
+    options: {
+      all: { type: 'boolean', desc: 'Delete every task' },
+      yes: { type: 'boolean', short: 'y', desc: 'Do not ask for confirmation' },
+      ...FILTERS,
+    },
+    max: 1, run: cmd.remove,
+    examples: ['tmr rm "Redis Task"', 'tmr rm --status finished', 'tmr rm "tmp-*" -y'],
+  },
+  {
+    group: 'Editing',
+    name: 'undo', aliases: [], args: '',
+    summary: 'Undo the last change (run again to redo)',
+    max: 0, run: cmd.undo, noDb: true,
+  },
+  // Setup
+  {
+    group: 'Setup',
+    name: 'config', aliases: ['configure', 'configuration'], args: '[key] [value]',
+    summary: 'Show or change settings',
+    options: { unset: { type: 'boolean', desc: 'Reset the key to its default' } },
+    max: 2, run: cmd.config,
+    examples: ['tmr config', 'tmr config exclusive true', 'tmr config rate 50', 'tmr config round --unset'],
+  },
+  {
+    group: 'Setup',
+    name: 'import', aliases: [], args: '[file]',
+    summary: 'Import tasks from the old `timer` (time-tracker-cli)',
+    options: {
+      'dry-run': { type: 'boolean', short: 'n', desc: 'Show what would be imported' },
+      force: { type: 'boolean', desc: 'Overwrite tasks that already exist' },
+    },
+    max: 1, run: cmd.importOld,
+  },
+  {
+    group: 'Setup',
+    name: 'completion', aliases: [], args: '[zsh|bash]',
+    summary: 'Print a shell completion script',
+    max: 1, run: (ctx) => cmd.completion(ctx, COMMANDS), noDb: true, readOnly: true,
+    examples: ['echo \'source <(tmr completion zsh)\' >> ~/.zshrc'],
+  },
+  { name: '_complete', aliases: [], args: '', summary: '', hidden: true, readOnly: true, run: (ctx) => cmd.complete(ctx, COMMANDS) },
+];
+
+const findCommand = (word) => COMMANDS.find((cm) => cm.name === word || cm.aliases.includes(word));
+
+function signature(cm) {
+  return [cm.name, ...cm.aliases].join(', ') + (cm.args ? ' ' + cm.args : '');
+}
+
+function mainHelp() {
+  const visible = COMMANDS.filter((cm) => !cm.hidden);
+  const w = Math.max(...visible.map((cm) => signature(cm).length));
+  const out = [
+    `${c.bold('tmr')} ${c.dim(`v${pkg.version}`)} — tiny time tracker that knows what's running`,
+    '',
+    `${c.bold('Usage:')} tmr <command> [options]      ${c.dim('(no command = status)')}`,
+  ];
+  for (const group of ['Tracking', 'Reports', 'Editing', 'Setup']) {
+    out.push('', c.bold(group));
+    for (const cm of visible.filter((x) => x.group === group)) {
+      out.push(`  ${pad(c.cyan(signature(cm)), w)}  ${cm.summary}`);
+    }
+  }
+  out.push(
+    '',
+    c.bold('Statuses'),
+    `  ${c.green('● running')}  ${c.yellow('‖ paused')}  ${c.gray('○ idle')} ${c.dim('(only manual time)')}  ${c.blue('✔ finished')}`,
+    '',
+    c.bold('Global options'),
+    '  -h, --help        Help (also: tmr help <command>)',
+    '  -V, --version     Version',
+    '  --no-color        Disable colors (or set NO_COLOR)',
+    '',
+    c.dim('Task names are case-insensitive; quote names with spaces. Filters match substrings or globs ("client-*").'),
+  );
+  return out.join('\n');
+}
+
+function optionFlag(nameKey, o) {
+  return (o.short ? `-${o.short}, ` : '    ') + `--${nameKey}` + (o.arg ? ` ${o.arg}` : '');
+}
+
+function commandHelp(cm) {
+  const opts = Object.entries(cm.options ?? {});
+  const out = [`${c.bold('Usage:')} tmr ${cm.name}${cm.args ? ' ' + cm.args : ''}${opts.length ? ' [options]' : ''}`, '', `  ${cm.summary}`];
+  if (cm.aliases.length) out.push('', `${c.bold('Aliases:')} ${cm.aliases.join(', ')}`);
+  if (opts.length) {
+    const w = Math.max(...opts.map(([k, o]) => optionFlag(k, o).length));
+    out.push('', c.bold('Options'));
+    for (const [k, o] of opts) out.push(`  ${pad(optionFlag(k, o), w)}  ${o.desc}`);
+  }
+  if (cm.examples?.length) {
+    out.push('', c.bold('Examples'));
+    for (const ex of cm.examples) out.push(`  ${c.dim('$')} ${ex}`);
+  }
+  return out.join('\n');
+}
+
+function suggest(word) {
+  const dist = (a, b) => {
+    const d = Array.from({ length: a.length + 1 }, (_, i) => [i, ...Array(b.length).fill(0)]);
+    for (let j = 1; j <= b.length; j++) d[0][j] = j;
+    for (let i = 1; i <= a.length; i++)
+      for (let j = 1; j <= b.length; j++)
+        d[i][j] = Math.min(d[i - 1][j] + 1, d[i][j - 1] + 1, d[i - 1][j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+    return d[a.length][b.length];
+  };
+  const names = COMMANDS.filter((cm) => !cm.hidden).flatMap((cm) => [cm.name, ...cm.aliases]);
+  const best = names.map((n) => [n, dist(word, n)]).sort((a, b) => a[1] - b[1])[0];
+  return best && best[1] <= 2 ? best[0] : null;
+}
+
+export async function main(argv) {
+  // Global color flags can appear anywhere.
+  let colorFlag;
+  argv = argv.filter((a) => {
+    if (a === '--no-color') return !(colorFlag = 'never');
+    if (a === '--color') return !(colorFlag = 'always');
+    return true;
+  });
+
+  let db;
+  const loadDb = () => (db ??= load());
+
+  try {
+    setColor(colorFlag ?? 'auto');
+    const [first, ...rest] = argv;
+
+    if (first === '-V' || first === '--version') return console.log(pkg.version);
+    if (first === '-h' || first === '--help') return console.log(mainHelp());
+    if (first === 'help') {
+      const target = rest[0] && findCommand(rest[0]);
+      return console.log(target ? commandHelp(target) : mainHelp());
+    }
+
+    const command = first === undefined ? findCommand('status') : findCommand(first);
+    if (!command) {
+      const s = suggest(first);
+      throw new InputError(`Unknown command "${first}".${s ? ` Did you mean ${c.cyan(s)}?` : ''} See: tmr --help`);
+    }
+
+    const options = { help: { type: 'boolean', short: 'h' } };
+    for (const [k, o] of Object.entries(command.options ?? {})) options[k] = { type: o.type, ...(o.short ? { short: o.short } : {}) };
+    let parsed;
+    try {
+      parsed = parseArgs({ args: first === undefined ? [] : rest, options, allowPositionals: true, strict: true });
+    } catch (err) {
+      throw new InputError(`${err.message.replace(/\. To specify.*$/s, '')}\n\n${commandHelp(command)}`);
+    }
+    if (parsed.values.help) return console.log(commandHelp(command));
+
+    const n = parsed.positionals.length;
+    if (command.min && n < command.min) throw new InputError(`Missing arguments.\n\n${commandHelp(command)}`);
+    if (command.max != null && n > command.max) {
+      throw new InputError(`Too many arguments (quote names with spaces: "My Task").\n\n${commandHelp(command)}`);
+    }
+
+    const execute = async () => {
+      if (!command.noDb) {
+        loadDb();
+        if (!colorFlag) setColor(db.config.color);
+      }
+      const ctx = { db, values: parsed.values, positionals: parsed.positionals, now: Date.now(), dirty: false };
+      await command.run(ctx);
+      if (ctx.dirty) save(db);
+    };
+    // Writers hold a lock for the whole read-modify-write so concurrent runs can't lose data.
+    await (command.readOnly ? execute() : withLock(execute));
+  } catch (err) {
+    if (err instanceof TaskError || err instanceof InputError || err instanceof StoreError) {
+      fail(err.message);
+      process.exitCode = 1;
+    } else {
+      fail(err.stack ?? String(err));
+      process.exitCode = 2;
+      fail('This is a bug in tmr. Please report it with the message above.');
+    }
+  }
+}

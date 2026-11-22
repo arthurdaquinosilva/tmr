@@ -1,0 +1,39 @@
+{
+  "name": "tmr",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Tiny time tracker for the terminal that shows what's running, paused and finished",
+  "keywords": [
+    "time",
+    "tracker",
+    "timer",
+    "time-tracking",
+    "cli",
+    "productivity",
+    "timesheet"
+  ],
+  "homepage": "https://github.com/arthurdaquinosilva/tmr#readme",
+  "bugs": "https://github.com/arthurdaquinosilva/tmr/issues",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/arthurdaquinosilva/tmr.git"
+  },
+  "license": "MIT",
+  "author": "Arthur D'Aquino",
+  "type": "module",
+  "bin": {
+    "tmr": "bin/tmr.js"
+  },
+  "files": [
+    "bin",
+    "src",
+    "CHANGELOG.md"
+  ],
+  "scripts": {
+    "test": "node --test",
+    "check": "node --check bin/tmr.js && for f in src/*.js; do node --check \"$f\" || exit 1; done"
+  },
+  "engines": {
+    "node": ">=22"
+  }
+}

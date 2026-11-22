@@ -1,0 +1,140 @@
+# tmr
+
+[![CI](https://github.com/arthurdaquinosilva/tmr/actions/workflows/ci.yml/badge.svg)](https://github.com/arthurdaquinosilva/tmr/actions/workflows/ci.yml)
+
+A tiny time tracker for the terminal that shows what's **running**, **paused**, **idle** or **finished**.
+It has no dependencies and needs Node ≥ 22.
+
+```
+╔════════════╤═════════════════╤════════════════╤═══════╤═════════════╗
+║ Status     │ Task            │ Description    │ Dates │    Duration ║
+╟────────────┼─────────────────┼────────────────┼───────┼─────────────╢
+║ ● running  │ Database Task   │ index tuning   │ 21/11 │ 00h 36m 08s ║
+║ ‖ paused   │ Git Task        │ —              │ 21/11 │ 00h 13m 43s ║
+║ ‖ paused   │ C Compiler Task │ —              │ 21/11 │ 00h 02m 36s ║
+║ ✔ finished │ Redis Task      │ caching layer  │ 21/11 │ 00h 02m 18s ║
+╟────────────┴─────────────────┴────────────────┴───────┴─────────────╢
+║ 4 tasks · ● 1 running · ‖ 2 paused · ✔ 1 finished  Total 00h 54m 45s ║
+╚═════════════════════════════════════════════════════════════════════╝
+```
+
+## Install
+
+```sh
+npm install -g github:arthurdaquinosilva/tmr          # latest
+npm install -g github:arthurdaquinosilva/tmr#v1.0.0   # a specific version
+```
+
+Or from a clone: `git clone git@github.com:arthurdaquinosilva/tmr.git && cd tmr && npm link`.
+
+Coming from `timer` (time-tracker-cli)? Run `tmr import` to copy your tasks over. It only reads the old data, so `timer` keeps working.
+
+## Everyday use
+
+```sh
+tmr start "Database Task" "index tuning"   # s   — start (or resume); the rest is the description
+tmr switch "Git Task"                      # sw  — pause what's running, start this
+tmr pause "Git Task"                       # p   — pause one task…
+tmr pause                                  #     …or everything running
+tmr resume                                 # up  — no task = the last one paused
+tmr finish                                 # f   — no task = the one running
+tmr                                        # status: running/paused tasks + today's total
+tmr st -w                                  # live status, refreshes every second
+```
+
+Task names are case-insensitive. Quote them if they contain spaces.
+
+### Fixing mistakes
+
+```sh
+tmr start api --at 9:15        # started at 9:15 today
+tmr pause --at 20m             # stopped 20 minutes ago
+tmr cancel                     # throw away a session started by mistake
+tmr add api 1h "meeting"       # log time without a timer
+tmr sub api 15m "long lunch"
+tmr undo                       # undo the last change (run again to redo)
+```
+
+## Reports
+
+```sh
+tmr report                     # r / ls — every task, running first
+tmr r db                       # name filter: substring, or glob like "client-*"
+tmr r --today                  # time tracked today only (-w for this week)
+tmr r -s running,paused        # by status
+tmr r --since 01/11 --until 15/11 --rate 80 --round 15m   # billing view
+tmr log api                    # every session and adjustment of a task
+tmr export -f md --week        # json (default), csv, md; -o file
+```
+
+## Editing
+
+```sh
+tmr desc api "REST endpoints"  # d — show or set the description (--clear to remove)
+tmr rename api "API v2"        # mv
+tmr rm "tmp-*"                 # asks first; -y to skip, --status finished, --all
+```
+
+## Settings
+
+```sh
+tmr config                     # show everything
+tmr config exclusive true      # only one task runs at a time
+tmr config dateFormat iso      # dd/mm (default) | mm/dd | iso
+tmr config rate 50             # default hourly rate in reports
+tmr config currency R$
+tmr config round 15m           # round each task up in reports
+tmr config round --unset       # back to the default
+```
+
+## Integrations
+
+```sh
+tmr st --short                 # "● Database Task 00:12:03" (empty when nothing runs)
+tmr st --json                  # machine-readable status
+```
+
+Two ways to use the short status:
+
+- **tmux:** add `set -g status-right '#(tmr st --short)'` and `set -g status-interval 1`.
+- **zsh prompt:** add `RPROMPT='$(tmr st --short)'` (needs `setopt prompt_subst`).
+
+**Shell completion** for commands and task names:
+
+```sh
+echo 'source <(tmr completion zsh)' >> ~/.zshrc    # after compinit
+echo 'source <(tmr completion bash)' >> ~/.bashrc
+```
+
+## Data
+
+- **Location:** `~/.config/tmr/db.json`. It honours `XDG_CONFIG_HOME`, and you can set `TMR_HOME` to use another folder.
+- **Safe writes:** writes are atomic, and a lock stops two `tmr` processes from overwriting each other.
+- **Undo:** every change keeps the previous version in `db.json.bak`, which is what `tmr undo` restores.
+- **Privacy:** the file can only be read by your user.
+- **Plain JSON:** the file is easy to back up, sync or inspect.
+
+## Exit codes
+
+| Code | Meaning |
+| --- | --- |
+| `0` | Success |
+| `1` | Usage or task error, such as an unknown task or invalid time |
+| `2` | Unexpected error (a bug, please open an issue) |
+
+Color is turned off automatically when output isn't a terminal. You can also turn it off with `NO_COLOR`, `--no-color` or `tmr config color never`.
+
+## Development
+
+```sh
+npm test          # node:test, no dependencies
+npm run check     # syntax check
+TMR_HOME=/tmp/tmr-dev node bin/tmr.js start test   # play without touching your data
+```
+
+To release, bump `version` in `package.json`, add a `CHANGELOG.md` entry, commit, then run `git tag vX.Y.Z && git push --tags`.
+CI checks that the tag matches the package version, runs the tests and publishes the GitHub release.
+
+## License
+
+[MIT](LICENSE)

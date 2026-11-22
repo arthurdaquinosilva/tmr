@@ -1,0 +1,784 @@
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import readline from 'node:readline/promises';
+
+import * as T from './tasks.js';
+import { DEFAULT_CONFIG, dbPath, load, swapWithBackup } from './store.js';
+import {
+  InputError,
+  formatAgo,
+  formatClock,
+  formatDate,
+  formatDateRange,
+  formatDuration,
+  formatTime,
+  parseAt,
+  parseDay,
+  parseDuration,
+  roundUp,
+  startOfDay,
+} from './time.js';
+import { c, ok, pad, statusBadge, statusIcon, table, truncate, warn, width } from './ui.js';
+
+const dur = (ms) => formatDuration(ms);
+const short = (ms) => formatDuration(ms, { compact: true });
+const name = (task) => c.bold(task.key);
+
+// ───────────────────────── task lookup ─────────────────────────
+
+/** Validate a task name typed by the user. */
+function taskKey(raw) {
+  const key = String(raw ?? '').trim().replace(/\s+/g, ' ');
+  if (!key) throw new InputError('Task name cannot be empty');
+  if (key.length > 200) throw new InputError('Task name is too long (max 200 characters)');
+  if (/[\u0000-\u001f\u007f]/.test(key)) throw new InputError('Task name cannot contain control characters');
+  return key;
+}
+
+function findTask(db, rawKey) {
+  const key = String(rawKey ?? '').trim().replace(/\s+/g, ' ');
+  if (db.tasks[key]) return db.tasks[key];
+  const lower = key.toLowerCase();
+  return Object.values(db.tasks).find((t) => t.key.toLowerCase() === lower) ?? null;
+}
+
+function requireTask(db, rawKey) {
+  const task = findTask(db, rawKey);
+  if (task) return task;
+  const key = taskKey(rawKey);
+  const lower = key.toLowerCase();
+  const similar = Object.keys(db.tasks).filter((k) => k.toLowerCase().includes(lower) || lower.includes(k.toLowerCase()));
+  const hint = similar.length ? ` Did you mean ${similar.map((s) => `"${s}"`).join(', ')}?` : '';
+  throw new T.TaskError(`No task named "${key}".${hint}`);
+}
+
+function byStatus(db, now, ...statuses) {
+  return Object.values(db.tasks).filter((t) => statuses.includes(T.statusOf(t)));
+}
+
+/** When the task is omitted, use the single running task. */
+function implicitRunning(db, now, verb) {
+  const running = byStatus(db, now, T.RUNNING);
+  if (running.length === 1) return running[0];
+  if (!running.length) throw new T.TaskError(`Nothing is running. Tell me which task to ${verb}: tmr ${verb} <task>`);
+  throw new T.TaskError(
+    `${running.length} tasks are running (${running.map((t) => `"${t.key}"`).join(', ')}). Tell me which one: tmr ${verb} <task>`,
+  );
+}
+
+function matcher(pattern) {
+  if (!pattern || pattern === 'all') return () => true;
+  if (pattern.includes('*')) {
+    const re = new RegExp('^' + pattern.split('*').map((p) => p.replace(/[.+?^${}()|[\]\\]/g, '\\$&')).join('.*') + '$', 'i');
+    return (t) => re.test(t.key);
+  }
+  const lower = pattern.toLowerCase();
+  return (t) => t.key.toLowerCase().includes(lower);
+}
+
+function parseStatuses(list) {
+  if (!list) return null;
+  const out = list.split(',').map((s) => s.trim().toLowerCase()).filter(Boolean);
+  for (const s of out) {
+    if (!T.STATUSES.includes(s)) throw new InputError(`Unknown status "${s}". Use: ${T.STATUSES.join(', ')}`);
+  }
+  return out;
+}
+
+function parseRange(values, now, cfg) {
+  if (values.today) return { from: startOfDay(now), to: null, label: 'today' };
+  if (values.week) return { from: parseDay('week', now), to: null, label: 'this week' };
+  if (!values.since && !values.until) return null;
+  const from = values.since ? parseDay(values.since, now, cfg.dateFormat) : null;
+  const to = values.until ? parseDay(values.until, now, cfg.dateFormat) + 86_400_000 : null;
+  const label = [from != null && `since ${formatDate(from, cfg.dateFormat)}`, to != null && `until ${formatDate(to - 1, cfg.dateFormat)}`]
+    .filter(Boolean)
+    .join(' ');
+  return { from, to, label };
+}
+
+const STATUS_ORDER = { running: 0, paused: 1, idle: 2, finished: 3 };
+
+/** Shared by report / export / delete. */
+function select(ctx, pattern) {
+  const { db, values, now } = ctx;
+  const statuses = parseStatuses(values.status);
+  const range = parseRange(values, now, db.config);
+  const match = matcher(pattern);
+  const tasks = Object.values(db.tasks).filter(
+    (t) => match(t) && (!statuses || statuses.includes(T.statusOf(t))) && T.activeIn(t, now, range),
+  );
+
+  const sort = values.sort ?? 'status';
+  const cmp = {
+    status: (a, b) => STATUS_ORDER[T.statusOf(a)] - STATUS_ORDER[T.statusOf(b)] || T.lastActivity(b, now) - T.lastActivity(a, now),
+    recent: (a, b) => T.lastActivity(b, now) - T.lastActivity(a, now),
+    name: (a, b) => a.key.localeCompare(b.key),
+    time: (a, b) => T.totalMs(b, now, range) - T.totalMs(a, now, range),
+  }[sort];
+  if (!cmp) throw new InputError(`Unknown sort "${sort}". Use: status, recent, name, time`);
+  tasks.sort(cmp);
+  return { tasks, range, statuses };
+}
+
+function statusCounts(tasks) {
+  const counts = {};
+  for (const t of tasks) counts[T.statusOf(t)] = (counts[T.statusOf(t)] ?? 0) + 1;
+  return T.STATUSES.filter((s) => counts[s]).map((s) => `${statusIcon(s)} ${counts[s]} ${s}`);
+}
+
+function money(amount, cfg) {
+  return `${cfg.currency}${amount.toFixed(2)}`;
+}
+
+// ───────────────────────── tracking ─────────────────────────
+
+function pauseOthers(ctx, except, at) {
+  for (const other of byStatus(ctx.db, ctx.now, T.RUNNING)) {
+    if (other === except) continue;
+    const s = T.openSession(other);
+    T.pause(other, Math.max(at, new Date(s.start).getTime()), ctx.now);
+    ctx.dirty = true;
+    ok(`${statusIcon(T.PAUSED)} Paused   ${name(other)} ${c.dim(`· total ${short(T.totalMs(other, ctx.now))}`)}`);
+  }
+}
+
+function atSuffix(ctx, at) {
+  return ctx.values.at ? c.dim(` at ${formatTime(at)}`) : '';
+}
+
+export function start(ctx, { exclusive = false } = {}) {
+  const { db, now, positionals, values } = ctx;
+  const key = taskKey(positionals[0]);
+  const description = positionals.slice(1).join(' ').trim();
+  const at = values.at ? parseAt(values.at, now) : now;
+
+  let task = findTask(db, key);
+  if (task && T.statusOf(task) === T.RUNNING) {
+    if (exclusive || values.exclusive) pauseOthers(ctx, task, at);
+    if (description) task.description = description;
+    ctx.dirty = Boolean(description) || ctx.dirty;
+    ok(`${statusIcon(T.RUNNING)} ${name(task)} is already running ${c.dim(`· session ${short(T.sessionMs(T.openSession(task), now))} · total ${short(T.totalMs(task, now))}`)}`);
+    return;
+  }
+
+  if (exclusive || values.exclusive || db.config.exclusive) pauseOthers(ctx, task, at);
+
+  const created = !task;
+  if (created) {
+    task = T.createTask(key, at);
+    db.tasks[key] = task;
+  }
+  const { before } = T.start(task, at, now);
+  if (description) task.description = description;
+
+  const verb = created || before === T.IDLE ? 'Started ' : before === T.FINISHED ? 'Reopened' : 'Resumed ';
+  const extra = created || before === T.IDLE ? '' : c.dim(` · total so far ${short(T.totalMs(task, now))}`);
+  ok(`${statusIcon(T.RUNNING)} ${c.green(verb)} ${name(task)}${atSuffix(ctx, at)}${extra}`);
+  ctx.dirty = true;
+}
+
+export function switchTo(ctx) {
+  return start(ctx, { exclusive: true });
+}
+
+export function pause(ctx) {
+  const { db, now, positionals, values } = ctx;
+  const at = values.at ? parseAt(values.at, now) : now;
+  let targets;
+  if (positionals[0]) targets = [requireTask(db, positionals[0])];
+  else {
+    targets = byStatus(db, now, T.RUNNING);
+    if (!targets.length) throw new T.TaskError('Nothing is running');
+  }
+  for (const task of targets) {
+    const s = T.pause(task, at, now);
+    ok(
+      `${statusIcon(T.PAUSED)} ${c.yellow('Paused  ')} ${name(task)}${atSuffix(ctx, at)} ${c.dim(`· session ${short(T.sessionMs(s, now))} · total ${short(T.totalMs(task, now))}`)}`,
+    );
+  }
+  ctx.dirty = true;
+}
+
+export function resume(ctx) {
+  const { db, now, positionals } = ctx;
+  let task;
+  if (positionals[0]) {
+    task = requireTask(db, positionals[0]);
+    const st = T.statusOf(task);
+    if (st === T.RUNNING) throw new T.TaskError(`"${task.key}" is already running`);
+  } else {
+    // most recently paused task
+    task = byStatus(db, now, T.PAUSED).sort((a, b) => T.lastActivity(b, now) - T.lastActivity(a, now))[0];
+    if (!task) throw new T.TaskError('No paused task to resume');
+  }
+  ctx.positionals = [task.key];
+  return start(ctx);
+}
+
+export function finish(ctx) {
+  const { db, now, positionals, values } = ctx;
+  const [key, ...rest] = positionals;
+  const task = key ? requireTask(db, key) : implicitRunning(db, now, 'finish');
+  const at = values.at ? parseAt(values.at, now) : now;
+  T.finish(task, at, now);
+  const description = rest.join(' ').trim();
+  if (description) task.description = description;
+  ok(`${statusIcon(T.FINISHED)} ${c.blue('Finished')} ${name(task)}${atSuffix(ctx, at)} ${c.dim(`· total ${short(T.totalMs(task, now))}`)}`);
+  ctx.dirty = true;
+}
+
+export function cancel(ctx) {
+  const { db, now, positionals } = ctx;
+  const task = positionals[0] ? requireTask(db, positionals[0]) : implicitRunning(db, now, 'cancel');
+  const s = T.cancel(task);
+  const removedTask = !task.sessions.length && !task.adjustments.length && !task.description;
+  if (removedTask) delete db.tasks[task.key];
+  ok(
+    `${c.red('✖')} Discarded the running session of ${name(task)} ${c.dim(`(${short(T.sessionMs(s, now))} since ${formatTime(new Date(s.start).getTime())})`)}` +
+      (removedTask ? c.dim(' · task removed, it had no other time') : ''),
+  );
+  ctx.dirty = true;
+}
+
+// ───────────────────────── status ─────────────────────────
+
+function statusTasks(ctx) {
+  const { db, now, values } = ctx;
+  const statuses = values.all ? T.STATUSES : [T.RUNNING, T.PAUSED];
+  return Object.values(db.tasks)
+    .filter((t) => statuses.includes(T.statusOf(t)))
+    .sort((a, b) => STATUS_ORDER[T.statusOf(a)] - STATUS_ORDER[T.statusOf(b)] || T.lastActivity(b, now) - T.lastActivity(a, now));
+}
+
+function todayStats(ctx) {
+  const today = { from: startOfDay(ctx.now), to: null };
+  const tasks = Object.values(ctx.db.tasks).filter((t) => T.activeIn(t, ctx.now, today));
+  return { ms: tasks.reduce((sum, t) => sum + T.totalMs(t, ctx.now, today), 0), count: tasks.length };
+}
+
+function renderStatus(ctx) {
+  const { now } = ctx;
+  const tasks = statusTasks(ctx);
+  const lines = [];
+  if (!tasks.length) {
+    lines.push(c.dim('  Nothing running or paused. Start something: ') + 'tmr start <task>');
+  } else {
+    const nameW = Math.min(32, Math.max(...tasks.map((t) => width(t.key))));
+    for (const t of tasks) {
+      const st = T.statusOf(t);
+      let detail;
+      if (st === T.RUNNING) {
+        const s = T.openSession(t);
+        detail = c.green(`▶ ${formatClock(T.sessionMs(s, now))}`) + c.dim(` since ${formatTime(new Date(s.start).getTime())}`);
+      } else {
+        detail = c.dim(`last active ${formatAgo(now - T.lastActivity(t, now))}`);
+      }
+      const desc = t.description ? '  ' + c.dim(truncate(t.description, 40)) : '';
+      lines.push(`  ${pad(statusBadge(st), 10)}  ${pad(c.bold(truncate(t.key, nameW)), nameW)}  ${pad(detail, 24)}  ${dur(T.totalMs(t, now))}${desc}`);
+    }
+  }
+  const today = todayStats(ctx);
+  lines.push('');
+  lines.push(`  ${c.dim('Today')} ${c.bold(dur(today.ms))} ${c.dim(`across ${today.count} task${today.count === 1 ? '' : 's'}`)}`);
+  return lines.join('\n');
+}
+
+/** One line for shell prompts / tmux / status bars. Empty output when nothing runs. */
+function renderShort(ctx) {
+  const running = byStatus(ctx.db, ctx.now, T.RUNNING).sort((a, b) => T.lastActivity(b, ctx.now) - T.lastActivity(a, ctx.now));
+  if (!running.length) return '';
+  const [first] = running;
+  const more = running.length > 1 ? ` +${running.length - 1}` : '';
+  return `${statusIcon(T.RUNNING)} ${first.key} ${formatClock(T.sessionMs(T.openSession(first), ctx.now))}${more}`;
+}
+
+function statusJson(ctx) {
+  const { now } = ctx;
+  const secs = (ms) => Math.floor(ms / 1000);
+  const today = todayStats(ctx);
+  return {
+    tasks: statusTasks(ctx).map((t) => {
+      const s = T.openSession(t);
+      return {
+        key: t.key,
+        status: T.statusOf(t),
+        description: t.description,
+        since: s ? s.start : null,
+        sessionSeconds: s ? secs(T.sessionMs(s, now)) : null,
+        totalSeconds: secs(T.totalMs(t, now)),
+        lastActivity: new Date(T.lastActivity(t, now)).toISOString(),
+      };
+    }),
+    today: { seconds: secs(today.ms), tasks: today.count },
+  };
+}
+
+export async function status(ctx) {
+  const { values } = ctx;
+  if ([values.json, values.short, values.watch].filter(Boolean).length > 1) {
+    throw new InputError('Use only one of --json, --short, --watch');
+  }
+  if (values.json) return void process.stdout.write(JSON.stringify(statusJson(ctx), null, 2) + '\n');
+  if (values.short) {
+    const line = renderShort(ctx);
+    if (line) ok(line);
+    return;
+  }
+  if (!values.watch) return void ok(renderStatus(ctx));
+
+  const out = process.stdout;
+  out.write('\x1b[?25l'); // hide cursor
+  const restore = () => {
+    out.write('\x1b[?25h\n');
+    process.exit(0);
+  };
+  process.on('SIGINT', restore);
+  process.on('SIGTERM', restore);
+  for (;;) {
+    ctx.now = Date.now();
+    let body;
+    try {
+      ctx.db = load(); // pick up changes made from other terminals
+      body = renderStatus(ctx);
+    } catch (err) {
+      body = c.red(`  ${err.message}`);
+    }
+    out.write('\x1b[H\x1b[2J' + body + '\n\n' + c.dim('  Watching · Ctrl+C to quit') + '\n');
+    await new Promise((r) => setTimeout(r, 1000));
+  }
+}
+
+// ───────────────────────── reports ─────────────────────────
+
+export function report(ctx) {
+  const { db, now, values, positionals } = ctx;
+  const cfg = db.config;
+  const pattern = positionals[0];
+  const { tasks, range, statuses } = select(ctx, pattern);
+
+  const rate = values.rate != null ? Number(values.rate) : Number(cfg.rate) || 0;
+  if (Number.isNaN(rate) || rate < 0) throw new InputError(`Invalid rate "${values.rate}"`);
+  const roundSpec = values.round ?? cfg.round;
+  const round = roundSpec ? parseDuration(roundSpec) : 0;
+
+  const filters = [
+    pattern && pattern !== 'all' && `"${pattern}"`,
+    statuses && statuses.join('/'),
+    range && range.label,
+  ].filter(Boolean);
+
+  if (!tasks.length) {
+    ok(c.dim(`No tasks${filters.length ? ` matching ${filters.join(' · ')}` : ' yet. Start one with: tmr start <task>'}`));
+    return;
+  }
+
+  const columns = [
+    { header: 'Status' },
+    { header: 'Task', max: 32, flex: true, min: 10 },
+    { header: 'Description', max: 40, flex: true, min: 8 },
+    { header: 'Dates', align: 'center' },
+    { header: 'Duration', align: 'right' },
+  ];
+  if (rate) columns.push({ header: 'Amount', align: 'right' });
+
+  let total = 0;
+  const rows = tasks.map((t) => {
+    const ms = roundUp(T.totalMs(t, now, range), round);
+    total += ms;
+    const st = T.statusOf(t);
+    const time = st === T.RUNNING ? c.green(dur(ms)) : dur(ms);
+    const row = [
+      statusBadge(st),
+      t.key,
+      t.description || c.dim('—'),
+      formatDateRange(T.firstActivity(t), T.lastActivity(t, now), cfg.dateFormat),
+      time,
+    ];
+    if (rate) row.push(money((ms / 3_600_000) * rate, cfg));
+    return row;
+  });
+
+  const left = [`${tasks.length} task${tasks.length === 1 ? '' : 's'}`, ...statusCounts(tasks)].join(c.dim(' · '));
+  let right = `${c.dim('Total')} ${c.bold(dur(total))}`;
+  if (rate) right += `  ${c.dim('·')}  ${c.bold(money((total / 3_600_000) * rate, cfg))}`;
+  const footer = [[left, right]];
+  const notes = [
+    filters.length && `${c.dim('Filter:')} ${filters.join(c.dim(' · '))}`,
+    round && c.dim(`each task rounded up to ${short(round)}`),
+    rate && c.dim(`${money(rate, cfg)}/h`),
+  ].filter(Boolean);
+  if (notes.length) footer.push([notes.join(c.dim(' · ')), '']);
+
+  ok(table({ columns, rows, footer }));
+}
+
+export function log(ctx) {
+  const { db, now, positionals } = ctx;
+  const cfg = db.config;
+  const task = requireTask(db, positionals[0]);
+  const st = T.statusOf(task);
+
+  ok(`${c.bold(task.key)}  ${statusBadge(st)}`);
+  if (task.description) ok(c.dim(task.description));
+  const meta = [
+    `created ${formatDate(task.createdAt, cfg.dateFormat)} ${formatTime(new Date(task.createdAt).getTime())}`,
+    `${task.sessions.length} session${task.sessions.length === 1 ? '' : 's'}`,
+    task.finishedAt && `finished ${formatDate(task.finishedAt, cfg.dateFormat)} ${formatTime(new Date(task.finishedAt).getTime())}`,
+  ].filter(Boolean);
+  ok(c.dim(meta.join(' · ')) + '\n');
+
+  const entries = [
+    ...task.sessions.map((s, i) => ({ t: new Date(s.start).getTime(), kind: 'session', s, i })),
+    ...task.adjustments.map((a) => ({ t: new Date(a.at).getTime(), kind: 'adjust', a })),
+  ].sort((x, y) => x.t - y.t);
+
+  if (!entries.length) {
+    ok(c.dim('No time tracked yet.'));
+    return;
+  }
+
+  const rows = entries.map((e) => {
+    if (e.kind === 'session') {
+      const { s } = e;
+      const end = s.end ? formatTime(new Date(s.end).getTime()) : c.green('now');
+      const multiDay = s.end && startOfDay(new Date(s.end).getTime()) !== startOfDay(e.t);
+      return [
+        String(e.i + 1),
+        formatDate(e.t, cfg.dateFormat),
+        formatTime(e.t),
+        multiDay ? `${end} ${c.dim(`(${formatDate(s.end, cfg.dateFormat)})`)}` : end,
+        s.end ? dur(T.sessionMs(s, now)) : c.green(dur(T.sessionMs(s, now))),
+        '',
+      ];
+    }
+    const { a } = e;
+    const sign = a.ms >= 0 ? c.green('+') : c.red('−');
+    return [c.dim('±'), formatDate(e.t, cfg.dateFormat), c.dim('—'), c.dim('—'), `${sign}${dur(Math.abs(a.ms))}`, a.note || c.dim(a.ms >= 0 ? 'added' : 'subtracted')];
+  });
+
+  const hasNotes = rows.some((r) => r[5]);
+  const columns = [
+    { header: '#', align: 'right' },
+    { header: 'Date', align: 'center' },
+    { header: 'Start', align: 'center' },
+    { header: 'End', align: 'center' },
+    { header: 'Duration', align: 'right' },
+  ];
+  if (hasNotes) columns.push({ header: 'Note', max: 40, flex: true });
+  else rows.forEach((r) => r.pop());
+
+  ok(table({ columns, rows, footer: [['', `${c.dim('Total')} ${c.bold(dur(T.totalMs(task, now)))}`]] }));
+}
+
+function exportRows(tasks, ctx, range) {
+  return tasks.map((t) => ({
+    key: t.key,
+    status: T.statusOf(t),
+    description: t.description,
+    firstActivity: new Date(T.firstActivity(t)).toISOString(),
+    lastActivity: new Date(T.lastActivity(t, ctx.now)).toISOString(),
+    seconds: Math.floor(T.totalMs(t, ctx.now, range) / 1000),
+    duration: dur(T.totalMs(t, ctx.now, range)),
+  }));
+}
+
+export function exportTasks(ctx) {
+  const { values, positionals, db } = ctx;
+  const format = (values.format ?? 'json').toLowerCase();
+  const { tasks, range } = select(ctx, positionals[0]);
+  const rows = exportRows(tasks, ctx, range);
+  let text;
+
+  if (format === 'json') {
+    text = JSON.stringify(rows.map((r, i) => ({ ...r, sessions: tasks[i].sessions, adjustments: tasks[i].adjustments })), null, 2);
+  } else if (format === 'csv') {
+    const esc = (v) => (/[",\n]/.test(String(v)) ? `"${String(v).replace(/"/g, '""')}"` : String(v));
+    const head = ['task', 'status', 'description', 'first_activity', 'last_activity', 'seconds', 'duration'];
+    text = [head.join(','), ...rows.map((r) => [r.key, r.status, r.description, r.firstActivity, r.lastActivity, r.seconds, r.duration].map(esc).join(','))].join('\n');
+  } else if (format === 'md' || format === 'markdown') {
+    const esc = (s) => String(s).replace(/\|/g, '\\|');
+    const total = rows.reduce((s, r) => s + r.seconds * 1000, 0);
+    text = [
+      '| Status | Task | Description | Dates | Duration |',
+      '| --- | --- | --- | :---: | ---: |',
+      ...rows.map(
+        (r, i) =>
+          `| ${r.status} | ${esc(r.key)} | ${esc(r.description || '—')} | ${formatDateRange(T.firstActivity(tasks[i]), T.lastActivity(tasks[i], ctx.now), db.config.dateFormat)} | ${r.duration} |`,
+      ),
+      `| | | | **Total** | **${dur(total)}** |`,
+    ].join('\n');
+  } else {
+    throw new InputError(`Unknown format "${format}". Use: json, csv, md`);
+  }
+
+  if (values.output) {
+    fs.writeFileSync(values.output, text + '\n');
+    ok(`${c.green('✔')} Exported ${rows.length} task${rows.length === 1 ? '' : 's'} to ${values.output}`);
+  } else {
+    process.stdout.write(text + '\n');
+  }
+}
+
+// ───────────────────────── editing ─────────────────────────
+
+export function describe(ctx) {
+  const { db, positionals } = ctx;
+  const [key, ...rest] = positionals;
+  const task = requireTask(db, key);
+  const text = rest.join(' ').trim();
+  if (!text && !ctx.values.clear) {
+    ok(task.description ? task.description : c.dim(`"${task.key}" has no description`));
+    return;
+  }
+  task.description = ctx.values.clear ? '' : text;
+  ok(`${c.green('✔')} ${ctx.values.clear ? 'Cleared description of' : 'Updated description of'} ${name(task)}`);
+  ctx.dirty = true;
+}
+
+export function rename(ctx) {
+  const { db, positionals } = ctx;
+  const [from, ...rest] = positionals;
+  const task = requireTask(db, from);
+  const to = taskKey(rest.join(' '));
+  const clash = findTask(db, to);
+  if (clash && clash !== task) throw new T.TaskError(`A task named "${clash.key}" already exists`);
+  delete db.tasks[task.key];
+  const old = task.key;
+  task.key = to;
+  db.tasks[to] = task;
+  ok(`${c.green('✔')} Renamed ${c.dim(old)} → ${name(task)}`);
+  ctx.dirty = true;
+}
+
+function adjustCmd(ctx, sign) {
+  const { db, now, positionals } = ctx;
+  const [rawKey, time, ...note] = positionals;
+  const key = taskKey(rawKey);
+  const delta = parseDuration(time) * sign;
+  if (delta === 0) throw new InputError('Duration must be greater than zero');
+  let task = findTask(db, key);
+  if (!task) {
+    if (sign < 0) requireTask(db, key);
+    task = T.createTask(key, now);
+    db.tasks[key] = task;
+  }
+  T.adjust(task, delta, note.join(' ').trim(), now);
+  const verb = sign > 0 ? c.green(`Added ${short(Math.abs(delta))} to`) : c.yellow(`Subtracted ${short(-delta)} from`);
+  ok(`${c.green('✔')} ${verb} ${name(task)} ${c.dim(`· total ${short(T.totalMs(task, now))}`)}`);
+  ctx.dirty = true;
+}
+
+export const add = (ctx) => adjustCmd(ctx, 1);
+export const subtract = (ctx) => adjustCmd(ctx, -1);
+
+async function confirm(question) {
+  if (!process.stdin.isTTY) throw new InputError('Refusing to delete without confirmation in a non-interactive shell. Pass --yes.');
+  const rl = readline.createInterface({ input: process.stdin, output: process.stdout });
+  try {
+    return /^y(es)?$/i.test((await rl.question(question)).trim());
+  } finally {
+    rl.close();
+  }
+}
+
+export async function remove(ctx) {
+  const { db, positionals, values } = ctx;
+  const pattern = positionals[0];
+  if (!pattern && !values.all && !values.status) {
+    throw new InputError('Say what to delete: a task name/pattern, --status <s>, or --all');
+  }
+  // An exact name deletes just that task, even if it's a substring of others.
+  const exact = pattern && findTask(db, pattern);
+  const tasks = exact ? [exact] : select(ctx, values.all ? null : pattern).tasks;
+  if (!tasks.length) throw new T.TaskError('No tasks match');
+
+  const preview = tasks.slice(0, 8).map((t) => `  ${statusIcon(T.statusOf(t))} ${t.key} ${c.dim(short(T.totalMs(t, ctx.now)))}`);
+  if (tasks.length > 8) preview.push(c.dim(`  … and ${tasks.length - 8} more`));
+  if (!values.yes) {
+    ok(preview.join('\n'));
+    if (!(await confirm(`Delete ${tasks.length} task${tasks.length === 1 ? '' : 's'}? [y/N] `))) {
+      ok(c.dim('Nothing deleted.'));
+      return;
+    }
+  }
+  for (const t of tasks) delete db.tasks[t.key];
+  ok(`${c.red('✖')} Deleted ${tasks.length} task${tasks.length === 1 ? '' : 's'}`);
+  ctx.dirty = true;
+}
+
+// ───────────────────────── setup ─────────────────────────
+
+const CONFIG_HELP = {
+  exclusive: 'true|false  Starting a task pauses every other running task',
+  dateFormat: 'dd/mm|mm/dd|iso  How dates are shown and parsed',
+  rate: 'number  Default hourly rate for reports (0 = off)',
+  currency: 'text  Currency symbol for amounts',
+  round: 'duration  Round each task up in reports, e.g. 15m (empty = off)',
+  color: 'auto|always|never  Colored output',
+};
+
+function coerceConfig(key, value) {
+  switch (key) {
+    case 'exclusive':
+      if (!/^(true|false|yes|no|on|off|1|0)$/i.test(value)) throw new InputError('exclusive must be true or false');
+      return /^(true|yes|on|1)$/i.test(value);
+    case 'dateFormat':
+      if (!['dd/mm', 'mm/dd', 'iso'].includes(value)) throw new InputError('dateFormat must be dd/mm, mm/dd or iso');
+      return value;
+    case 'rate': {
+      const n = Number(value);
+      if (Number.isNaN(n) || n < 0) throw new InputError('rate must be a positive number');
+      return n;
+    }
+    case 'round':
+      if (value) parseDuration(value);
+      return value;
+    case 'color':
+      if (!['auto', 'always', 'never'].includes(value)) throw new InputError('color must be auto, always or never');
+      return value;
+    default:
+      return value;
+  }
+}
+
+export function config(ctx) {
+  const { db, positionals, values } = ctx;
+  const [key, value] = positionals;
+  if (key && !(key in DEFAULT_CONFIG)) {
+    throw new InputError(`Unknown setting "${key}". Available: ${Object.keys(DEFAULT_CONFIG).join(', ')}`);
+  }
+  if (!key) {
+    const kw = Math.max(...Object.keys(DEFAULT_CONFIG).map((k) => k.length));
+    for (const [k, help] of Object.entries(CONFIG_HELP)) {
+      const v = db.config[k];
+      const shown = v === '' ? c.dim('(off)') : String(v);
+      const changed = v !== DEFAULT_CONFIG[k] ? c.cyan(' *') : '';
+      ok(`  ${pad(c.bold(k), kw)}  ${pad(shown + changed, 10)}  ${c.dim(help)}`);
+    }
+    ok(c.dim(`\n  Data file: ${dbPath()}`));
+    return;
+  }
+  if (values.unset) {
+    db.config[key] = DEFAULT_CONFIG[key];
+    ok(`${c.green('✔')} ${key} reset to ${JSON.stringify(DEFAULT_CONFIG[key])}`);
+    ctx.dirty = true;
+    return;
+  }
+  if (value === undefined) {
+    ok(String(db.config[key]));
+    return;
+  }
+  db.config[key] = coerceConfig(key, value);
+  ok(`${c.green('✔')} ${key} = ${JSON.stringify(db.config[key])}`);
+  ctx.dirty = true;
+}
+
+/** Import from the `time-tracker-cli` package (the `timer` command). */
+export function importOld(ctx) {
+  const { db, positionals, values, now } = ctx;
+  const file = positionals[0] ?? path.join(os.homedir(), '.config', 'configstore', 'time-tracker-cli.json');
+  let data;
+  try {
+    data = JSON.parse(fs.readFileSync(file, 'utf8'));
+  } catch (err) {
+    throw new InputError(`Could not read ${file}: ${err.code === 'ENOENT' ? 'file not found' : err.message}`);
+  }
+  const old = data.tasks ?? {};
+  let imported = 0;
+  let skipped = 0;
+  for (const [key, ot] of Object.entries(old)) {
+    if (findTask(db, key) && !values.force) {
+      skipped++;
+      warn(`Skipped "${key}" (already exists, use --force to overwrite)`);
+      continue;
+    }
+    const timings = ot.timings ?? (ot.start ? [{ start: ot.start, stop: ot.stop }] : []);
+    const sessions = timings
+      .filter((t) => t.start)
+      .map((t) => ({ start: new Date(t.start).toISOString(), ...(t.stop ? { end: new Date(t.stop).toISOString() } : {}) }));
+    // only the last session may be open
+    sessions.forEach((s, i) => {
+      if (!s.end && i < sessions.length - 1) s.end = sessions[i + 1].start;
+    });
+    const createdAt = sessions[0]?.start ?? new Date(now).toISOString();
+    const last = sessions.at(-1);
+    const task = {
+      key,
+      description: ot.description ?? '',
+      createdAt,
+      finishedAt: ot.status === 'FINISHED' && last?.end ? last.end : null,
+      sessions,
+      adjustments: [],
+    };
+    if (!values['dry-run']) db.tasks[key] = task;
+    imported++;
+    ok(`  ${statusBadge(T.statusOf(task))}  ${pad(key, 24)} ${dur(T.totalMs(task, now))}`);
+  }
+  ok(
+    `${c.green('✔')} ${values['dry-run'] ? 'Would import' : 'Imported'} ${imported} task${imported === 1 ? '' : 's'}` +
+      (skipped ? c.dim(` · ${skipped} skipped`) : '') +
+      c.dim(` from ${file}`),
+  );
+  if (!values['dry-run'] && imported) ctx.dirty = true;
+}
+
+export function undo(ctx) {
+  const when = swapWithBackup();
+  const db = load();
+  const n = Object.keys(db.tasks).length;
+  ok(`${c.green('↶')} Restored the version saved at ${formatTime(when)} ${c.dim(`(${n} task${n === 1 ? '' : 's'})`)}`);
+  ok(c.dim('  Run `tmr undo` again to redo.'));
+}
+
+export function completion(ctx, commands) {
+  const shell = ctx.positionals[0] ?? path.basename(process.env.SHELL ?? 'zsh');
+  if (shell === 'zsh') {
+    process.stdout.write(`#compdef tmr
+# Add to ~/.zshrc (after compinit):  source <(tmr completion zsh)
+_tmr() {
+  if (( CURRENT == 2 )); then
+    local -a cmds
+    cmds=(\${(f)"$(tmr _complete commands 2>/dev/null)"})
+    _describe 'command' cmds
+  else
+    local -a keys
+    keys=(\${(f)"$(tmr _complete tasks 2>/dev/null)"})
+    compadd -- "\${keys[@]}"
+  fi
+}
+compdef _tmr tmr
+`);
+  } else if (shell === 'bash') {
+    process.stdout.write(`# Add to ~/.bashrc:  source <(tmr completion bash)
+_tmr() {
+  local cur=\${COMP_WORDS[COMP_CWORD]} IFS=$'\\n' k
+  cur=\${cur//\\\\/}
+  COMPREPLY=()
+  if [ "$COMP_CWORD" -eq 1 ]; then
+    COMPREPLY=($(compgen -W "$(tmr _complete names 2>/dev/null)" -- "$cur"))
+  else
+    while IFS= read -r k; do
+      [[ $k == "$cur"* ]] && COMPREPLY+=("$(printf '%q' "$k")")
+    done < <(tmr _complete tasks 2>/dev/null)
+  fi
+}
+complete -F _tmr tmr
+`);
+  } else {
+    throw new InputError(`Unsupported shell "${shell}". Use zsh or bash`);
+  }
+}
+
+export function complete(ctx, commands) {
+  const what = ctx.positionals[0];
+  if (what === 'tasks') {
+    const tasks = Object.values(ctx.db.tasks).sort((a, b) => T.lastActivity(b, ctx.now) - T.lastActivity(a, ctx.now));
+    process.stdout.write(tasks.map((t) => t.key).join('\n') + '\n');
+  } else if (what === 'commands') {
+    process.stdout.write(commands.filter((cm) => !cm.hidden).map((cm) => `${cm.name}:${cm.summary.replace(/:/g, '\\:')}`).join('\n') + '\n');
+  } else if (what === 'names') {
+    process.stdout.write(commands.filter((cm) => !cm.hidden).flatMap((cm) => [cm.name, ...cm.aliases]).join('\n') + '\n');
+  }
+}
