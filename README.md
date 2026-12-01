@@ -23,8 +23,8 @@ It has no dependencies and needs Node ≥ 22.
 From a release (pick any version on the [releases page](https://github.com/arthurdaquinosilva/tmr/releases)):
 
 ```sh
-gh release download v1.1.0 -R arthurdaquinosilva/tmr -p '*.tgz' -D /tmp
-npm install -g /tmp/tmr-1.1.0.tgz
+gh release download v1.2.0 -R arthurdaquinosilva/tmr -p '*.tgz' -D /tmp
+npm install -g /tmp/tmr-1.2.0.tgz
 ```
 
 From a clone (handy if you want to hack on it, since `git pull` updates the command):
@@ -43,6 +43,7 @@ tmr switch "Git Task"                      # sw  — pause what's running, start
 tmr pause "Git Task"                       # p   — pause one task…
 tmr pause                                  #     …or everything running
 tmr resume                                 # up  — no task = the last one paused
+tmr resume --all                           # up -A — every task the last `tmr pause` stopped
 tmr finish                                 # f   — no task = the one running
 tmr                                        # status: running/paused tasks + today's total
 tmr st -w                                  # live status, refreshes every second
@@ -67,6 +68,7 @@ tmr undo                       # undo the last change (run again to redo)
 tmr report                     # r / ls — every task, running first
 tmr r db                       # name filter: substring, or glob like "client-*"
 tmr r --today                  # time tracked today only (-w for this week)
+tmr r --month                  # this month (-m); --last 2h for a rolling window
 tmr r -s running,paused        # by status
 tmr r --since 01/11 --until 15/11 --rate 80 --round 15m   # billing view
 tmr log api                    # every session and adjustment of a task
@@ -90,6 +92,11 @@ tmr log api -w                 # one task's sessions, the open one counting up
 tmr desc api "REST endpoints"  # d — show or set the description (--clear to remove)
 tmr rename api "API v2"        # mv
 tmr rm "tmp-*"                 # asks first; -y to skip, --status finished, --all
+tmr rm --today                 # tasks that started today (older tasks you worked on today are kept)
+tmr rm --last 1h               # tasks started in the last hour
+tmr rm --month -s finished     # finished tasks started this month
+tmr rm --since 01/11 --until 15/11      # custom range of days
+tmr rm --since 9:00 --until 10:30       # custom range of hours (today)
 ```
 
 ## Settings

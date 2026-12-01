@@ -118,6 +118,11 @@ export function activeIn(task, now, range) {
   return false;
 }
 
+/** Did this task start (first activity) inside the range? */
+export function startedIn(task, range) {
+  return inRange(firstActivity(task), range);
+}
+
 export function firstActivity(task) {
   const times = [ms(task.createdAt)];
   if (task.sessions[0]) times.push(ms(task.sessions[0].start));

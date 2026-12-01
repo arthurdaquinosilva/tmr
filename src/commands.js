@@ -14,6 +14,7 @@ import {
   formatDuration,
   formatTime,
   parseAt,
+  parseBound,
   parseDay,
   parseDuration,
   roundUp,
@@ -87,27 +88,36 @@ function parseStatuses(list) {
 }
 
 function parseRange(values, now, cfg) {
+  const kinds = [values.today && '--today', values.week && '--week', values.month && '--month', values.last && '--last', (values.since || values.until) && '--since/--until'].filter(Boolean);
+  if (kinds.length > 1) throw new InputError(`Use only one of ${kinds.join(', ')}`);
   if (values.today) return { from: startOfDay(now), to: null, label: 'today' };
   if (values.week) return { from: parseDay('week', now), to: null, label: 'this week' };
+  if (values.month) return { from: parseDay('month', now), to: null, label: 'this month' };
+  if (values.last) return { from: now - parseDuration(values.last), to: null, label: `last ${values.last}` };
   if (!values.since && !values.until) return null;
-  const from = values.since ? parseDay(values.since, now, cfg.dateFormat) : null;
-  const to = values.until ? parseDay(values.until, now, cfg.dateFormat) + 86_400_000 : null;
-  const label = [from != null && `since ${formatDate(from, cfg.dateFormat)}`, to != null && `until ${formatDate(to - 1, cfg.dateFormat)}`]
-    .filter(Boolean)
-    .join(' ');
+  const since = values.since ? parseBound(values.since, now, cfg.dateFormat) : null;
+  const until = values.until ? parseBound(values.until, now, cfg.dateFormat) : null;
+  const from = since ? since.t : null;
+  const to = until ? (until.exact ? until.t : until.t + 86_400_000) : null;
+  if (from != null && to != null && to <= from) throw new InputError('--until must be after --since');
+  const show = (b, t) => formatDate(t, cfg.dateFormat) + (b.exact ? ` ${formatTime(t)}` : '');
+  const label = [since && `since ${show(since, from)}`, until && `until ${show(until, until.exact ? to : to - 1)}`].filter(Boolean).join(' ');
   return { from, to, label };
 }
 
 const STATUS_ORDER = { running: 0, paused: 1, idle: 2, finished: 3 };
 
 /** Shared by report / export / delete. */
-function select(ctx, pattern) {
+function select(ctx, pattern, { byStart = false } = {}) {
   const { db, values, now } = ctx;
   const statuses = parseStatuses(values.status);
   const range = parseRange(values, now, db.config);
   const match = matcher(pattern);
+  // Reports want tasks with time inside the range; delete wants tasks that *started* in it,
+  // so an old task you happened to work on today is never caught by `rm --today`.
+  const inRange = byStart ? (t) => T.startedIn(t, range) : (t) => T.activeIn(t, now, range);
   const tasks = Object.values(db.tasks).filter(
-    (t) => match(t) && (!statuses || statuses.includes(T.statusOf(t))) && T.activeIn(t, now, range),
+    (t) => match(t) && (!statuses || statuses.includes(T.statusOf(t))) && inRange(t),
   );
 
   const sort = values.sort ?? 'status';
@@ -202,7 +212,11 @@ export function pause(ctx) {
 }
 
 export function resume(ctx) {
-  const { db, now, positionals } = ctx;
+  const { db, now, positionals, values } = ctx;
+  if (values.all) {
+    if (positionals[0]) throw new InputError('Give a task or --all, not both');
+    return resumeGroup(ctx);
+  }
   let task;
   if (positionals[0]) {
     task = requireTask(db, positionals[0]);
@@ -215,6 +229,23 @@ export function resume(ctx) {
   }
   ctx.positionals = [task.key];
   return start(ctx);
+}
+
+/** Resume every task paused together in the last pause (e.g. by `tmr pause`). */
+function resumeGroup(ctx) {
+  const { db, now } = ctx;
+  const paused = byStatus(db, now, T.PAUSED);
+  if (!paused.length) throw new T.TaskError('No paused task to resume');
+  const ended = (t) => new Date(t.sessions.at(-1).end).getTime();
+  const last = Math.max(...paused.map(ended));
+  const group = paused.filter((t) => last - ended(t) < 1000).sort((a, b) => a.key.localeCompare(b.key));
+  if (group.length > 1 && db.config.exclusive) {
+    throw new T.TaskError(`Exclusive mode is on, so only one task can run at a time. Resume one: tmr up <task>\n  (or turn it off: tmr config exclusive false)`);
+  }
+  for (const task of group) {
+    ctx.positionals = [task.key];
+    start(ctx);
+  }
 }
 
 export function finish(ctx) {
@@ -605,15 +636,20 @@ async function confirm(question) {
 export async function remove(ctx) {
   const { db, positionals, values } = ctx;
   const pattern = positionals[0];
-  if (!pattern && !values.all && !values.status) {
-    throw new InputError('Say what to delete: a task name/pattern, --status <s>, or --all');
+  const hasRange = ['today', 'week', 'month', 'last', 'since', 'until'].some((k) => values[k]);
+  if (!pattern && !values.all && !values.status && !hasRange) {
+    throw new InputError('Say what to delete: a task name/pattern, --status <s>, a range (--today, --last 1h, --since …) or --all');
   }
   // An exact name deletes just that task, even if it's a substring of others.
-  const exact = pattern && findTask(db, pattern);
-  const tasks = exact ? [exact] : select(ctx, values.all ? null : pattern).tasks;
+  const exact = pattern && !hasRange && !values.status && findTask(db, pattern);
+  const tasks = exact ? [exact] : select(ctx, values.all ? null : pattern, { byStart: true }).tasks;
   if (!tasks.length) throw new T.TaskError('No tasks match');
 
-  const preview = tasks.slice(0, 8).map((t) => `  ${statusIcon(T.statusOf(t))} ${t.key} ${c.dim(short(T.totalMs(t, ctx.now)))}`);
+  const cfg = db.config;
+  const started = (t) => T.firstActivity(t);
+  const preview = tasks.slice(0, 8).map(
+    (t) => `  ${statusIcon(T.statusOf(t))} ${t.key} ${c.dim(`${short(T.totalMs(t, ctx.now))} · started ${formatDate(started(t), cfg.dateFormat)} ${formatTime(started(t))}`)}`,
+  );
   if (tasks.length > 8) preview.push(c.dim(`  … and ${tasks.length - 8} more`));
   if (!values.yes) {
     ok(preview.join('\n'));
@@ -623,7 +659,7 @@ export async function remove(ctx) {
     }
   }
   for (const t of tasks) delete db.tasks[t.key];
-  ok(`${c.red('✖')} Deleted ${tasks.length} task${tasks.length === 1 ? '' : 's'}`);
+  ok(`${c.red('✖')} Deleted ${tasks.length} task${tasks.length === 1 ? '' : 's'} ${c.dim('· tmr undo brings them back')}`);
   ctx.dirty = true;
 }
 

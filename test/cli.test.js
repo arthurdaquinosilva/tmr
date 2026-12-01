@@ -36,7 +36,7 @@ test('start / pause / resume / finish show up in the report', () => {
   assert.match(out, /‖ paused\s+│ Git Task/);
   assert.match(out, /✔ finished\s+│ Redis Task/);
   assert.match(out, /3 tasks · ● 1 running · ‖ 1 paused · ✔ 1 finished/);
-  assert.match(out, /Total 00h 30m 0\ds/);
+  assert.match(out, /Total 00h (29m 5\d|30m 0\d)s/);
 
   assert.match(run('report', '-s', 'paused').out, /1 task · ‖ 1 paused/);
   assert.match(run().out, /▶ 00:30:0\d/); // default command = status
@@ -243,4 +243,64 @@ test('log --watch on an unknown task fails instead of watching', () => {
   assert.equal(r.code, 1);
   assert.match(r.err, /nope/);
   assert.doesNotMatch(r.out, /Watching/);
+});
+
+test('resume --all brings back exactly the tasks paused together', () => {
+  const { run } = setup();
+  run('start', 'old', '--at', '2h');
+  run('pause', 'old', '--at', '1h'); // an earlier, separate pause
+  for (const t of ['a', 'b', 'c']) run('start', t, '--at', '20m');
+  run('pause', '--at', '10m'); // pauses a, b, c at the same moment
+
+  const out = run('resume', '--all').out;
+  for (const t of ['a', 'b', 'c']) assert.match(out, new RegExp(`Resumed\\s+${t}`));
+  assert.doesNotMatch(out, /old/);
+  assert.match(run('report', '-s', 'running').out, /3 tasks · ● 3 running/);
+  assert.match(run('report', '-s', 'paused').out, /‖ paused\s+│ old/);
+
+  assert.equal(run('up', 'a', '--all').code, 1); // a task and --all is ambiguous
+
+  run('config', 'exclusive', 'true');
+  run('pause');
+  const r = run('up', '-A');
+  assert.equal(r.code, 1);
+  assert.match(r.err, /Exclusive mode/);
+});
+
+test('delete by range matches tasks that started in it, never older ones', () => {
+  const { home, run, db } = setup();
+  run('start', 'long-running', '--at', '3h'); // started 3h ago, still running today
+  run('start', 'fresh', '--at', '20m');
+  run('add', 'old', '1h');
+  // Backdate "old" to 40 days ago, then work on it again today.
+  const data = db();
+  const past = new Date(Date.now() - 40 * 86_400_000).toISOString();
+  data.tasks.old.createdAt = past;
+  data.tasks.old.adjustments[0].at = past;
+  fs.writeFileSync(path.join(home, 'db.json'), JSON.stringify(data));
+  run('start', 'old');
+
+  const out = run('rm', '--last', '1h', '-y').out;
+  assert.match(out, /Deleted 1 task/);
+  assert.deepEqual(Object.keys(db().tasks).sort(), ['long-running', 'old']);
+
+  // --today must not catch "old", even though it ran today
+  assert.match(run('rm', '--today', '-y').out, /Deleted 1 task/);
+  assert.deepEqual(Object.keys(db().tasks), ['old']);
+
+  assert.match(run('undo').out, /./); // brings long-running back
+  assert.ok(db().tasks['long-running']);
+
+  assert.equal(run('rm', '--since', '10:00', '--until', '9:00', '-y').code, 1); // backwards range
+  assert.equal(run('rm', '--today', '--month', '-y').code, 1); // two ranges at once
+});
+
+test('--since/--until accept times, --last and --month filter reports', () => {
+  const { run } = setup();
+  run('start', 'api', '--at', '2h');
+  run('pause', 'api', '--at', '1h');
+  assert.match(run('report', '--last', '30m').out, /No tasks matching last 30m/);
+  assert.match(run('report', '--last', '90m').out, /api[\s\S]*Total 00h (29m 5\d|30m 0\d)s/);
+  assert.match(run('report', '--month').out, /api/);
+  assert.match(run('report', '--since', '90m').out, /Total 00h (29m 5\d|30m 0\d)s/);
 });

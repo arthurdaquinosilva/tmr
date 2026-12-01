@@ -3,6 +3,19 @@
 All notable changes to this project are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project uses [Semantic Versioning](https://semver.org/).
 
+## [1.2.0] - 2026-12-01
+
+### Added
+
+- `resume --all` (`-A`) resumes every task the last pause stopped together, so `tmr pause` / `tmr up --all` pauses and resumes everything at once. Tasks paused earlier on their own stay paused.
+- `delete` takes a range: `--today`, `--week`, `--month`, `--last 1h`, or `--since`/`--until`. A range matches tasks that *started* in it, so older tasks you worked on in that range are never deleted. The confirmation lists when each task started.
+- New filters for `report`, `export` and `delete`: `--month` (`-m`) and `--last <dur>` (`-l`, a rolling window such as `2h`).
+- `--since`/`--until` also accept times: `10:30`, `"2026-11-21 10:30"`, or `2h` (two hours ago).
+
+### Changed
+
+- Giving two ranges at once (e.g. `--today --month`) or an `--until` before `--since` is now an error instead of silently using one of them.
+
 ## [1.1.0] - 2026-12-01
 
 ### Added
@@ -29,5 +42,6 @@ First release.
 - Shell completion for zsh and bash, covering commands and task names.
 - Safe storage: atomic writes, a lock against concurrent runs, data validation, schema versioning, and a data file only your user can read.
 
+[1.2.0]: https://github.com/arthurdaquinosilva/tmr/releases/tag/v1.2.0
 [1.1.0]: https://github.com/arthurdaquinosilva/tmr/releases/tag/v1.1.0
 [1.0.0]: https://github.com/arthurdaquinosilva/tmr/releases/tag/v1.0.0

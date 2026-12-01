@@ -14,8 +14,10 @@ const FILTERS = {
   status: { type: 'string', short: 's', arg: '<list>', desc: 'Only these statuses: running,paused,idle,finished' },
   today: { type: 'boolean', short: 't', desc: 'Only time tracked today' },
   week: { type: 'boolean', short: 'w', desc: 'Only time tracked this week' },
-  since: { type: 'string', arg: '<date>', desc: 'From date: today, yesterday, week, month, 7d, 2026-11-01, 21/11' },
-  until: { type: 'string', arg: '<date>', desc: 'Up to and including date' },
+  month: { type: 'boolean', short: 'm', desc: 'Only time tracked this month' },
+  last: { type: 'string', short: 'l', arg: '<dur>', desc: 'Only the last <dur>, up to now: 1h, 30m, 2d' },
+  since: { type: 'string', arg: '<when>', desc: 'From: today, yesterday, week, month, 7d, 21/11, 2026-11-01, 10:30, "2026-11-21 10:30", 2h (ago)' },
+  until: { type: 'string', arg: '<when>', desc: 'Up to: a date (includes that whole day) or a time like --since' },
   sort: { type: 'string', arg: '<by>', desc: 'status (default), recent, name, time' },
 };
 
@@ -47,8 +49,9 @@ export const COMMANDS = [
     group: 'Tracking',
     name: 'resume', aliases: ['unpause', 'up'], args: '[task]',
     summary: 'Resume a paused task (no task = the last one paused)',
-    options: { at: AT }, run: cmd.resume,
-    examples: ['tmr resume', 'tmr up api'],
+    options: { at: AT, all: { type: 'boolean', short: 'A', desc: 'Resume every task paused together last time (e.g. by tmr pause)' } },
+    run: cmd.resume,
+    examples: ['tmr resume', 'tmr up api', 'tmr pause && tmr up --all'],
   },
   {
     group: 'Tracking',
@@ -140,14 +143,14 @@ export const COMMANDS = [
   {
     group: 'Editing',
     name: 'delete', aliases: ['del', 'rm'], args: '[task|filter]',
-    summary: 'Delete tasks (asks for confirmation)',
+    summary: 'Delete tasks (asks for confirmation; a range matches tasks that started in it)',
     options: {
       all: { type: 'boolean', desc: 'Delete every task' },
       yes: { type: 'boolean', short: 'y', desc: 'Do not ask for confirmation' },
       ...FILTERS,
     },
     max: 1, run: cmd.remove,
-    examples: ['tmr rm "Redis Task"', 'tmr rm --status finished', 'tmr rm "tmp-*" -y'],
+    examples: ['tmr rm "Redis Task"', 'tmr rm --status finished', 'tmr rm "tmp-*" -y', 'tmr rm --today', 'tmr rm --last 1h', 'tmr rm --month -s finished', 'tmr rm --since 01/11 --until 15/11', 'tmr rm --since 9:00 --until 10:30'],
   },
   {
     group: 'Editing',

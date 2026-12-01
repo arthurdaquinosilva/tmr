@@ -131,6 +131,27 @@ export function parseDay(input, now, fmt) {
 }
 
 /**
+ * One end of a --since / --until range. Day-ish inputs (today, month, 7d,
+ * 21/11…) cover the whole day; times are exact:
+ *   "10:30" (today), "2026-11-21 10:30", "2h" / "30m" (= that long ago)
+ * Returns { t, exact }. For --until, a day-ish input means the end of that day.
+ */
+export function parseBound(input, now, fmt) {
+  const s = String(input).trim().toLowerCase();
+  const hm = s.match(/^(\d{1,2}):(\d{2})$/);
+  if (hm) {
+    const d = new Date(now);
+    d.setHours(+hm[1], +hm[2], 0, 0);
+    return { t: d.getTime(), exact: true };
+  }
+  const dt = s.match(/^(\d{4})-(\d{1,2})-(\d{1,2})[ t](\d{1,2}):(\d{2})$/);
+  if (dt) return { t: new Date(+dt[1], +dt[2] - 1, +dt[3], +dt[4], +dt[5]).getTime(), exact: true };
+  // "2h", "30m", "1h30m" ago (but "7d" stays day-ish: from the start of that day)
+  if (/[hms]/.test(s) && /^[\d.hms]+$/.test(s)) return { t: now - parseDuration(s), exact: true };
+  return { t: parseDay(s, now, fmt), exact: false };
+}
+
+/**
  * A point in time for --at:
  *   "10:30" (today), "15m" (15 minutes ago), "2026-11-21 10:30"
  */
