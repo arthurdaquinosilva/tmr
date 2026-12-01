@@ -21,6 +21,17 @@ const FILTERS = {
   sort: { type: 'string', arg: '<by>', desc: 'status (default), recent, name, time' },
 };
 
+// delete matches tasks by when they *started*, so its range options read differently.
+const DELETE_FILTERS = {
+  ...FILTERS,
+  today: { ...FILTERS.today, desc: 'Only tasks that started today' },
+  week: { ...FILTERS.week, desc: 'Only tasks that started this week' },
+  month: { ...FILTERS.month, desc: 'Only tasks that started this month' },
+  last: { ...FILTERS.last, desc: 'Only tasks that started in the last <dur>: 1h, 30m, 2d' },
+  since: { ...FILTERS.since, desc: 'Only tasks that started from: a date, 10:30, "2026-11-21 10:30", 2h (ago)' },
+  until: { ...FILTERS.until, desc: 'Only tasks that started up to: a date (whole day) or a time' },
+};
+
 export const COMMANDS = [
   // Tracking
   {
@@ -48,7 +59,7 @@ export const COMMANDS = [
   {
     group: 'Tracking',
     name: 'resume', aliases: ['unpause', 'up'], args: '[task]',
-    summary: 'Resume a paused task (no task = the last one paused)',
+    summary: 'Resume a paused task (no task = the last one paused, -A = all paused together)',
     options: { at: AT, all: { type: 'boolean', short: 'A', desc: 'Resume every task paused together last time (e.g. by tmr pause)' } },
     run: cmd.resume,
     examples: ['tmr resume', 'tmr up api', 'tmr pause && tmr up --all'],
@@ -69,7 +80,7 @@ export const COMMANDS = [
   {
     group: 'Tracking',
     name: 'status', aliases: ['st'], args: '',
-    summary: 'What is running and paused right now (default command)',
+    summary: 'What is running and paused right now (default command, -w = live)',
     options: {
       watch: { type: 'boolean', short: 'w', desc: 'Live view, refreshes every second' },
       all: { type: 'boolean', short: 'A', desc: 'Include idle and finished tasks' },
@@ -83,7 +94,7 @@ export const COMMANDS = [
   {
     group: 'Reports',
     name: 'report', aliases: ['r', 'list', 'ls'], args: '[filter]',
-    summary: 'Table of tasks with status, dates and durations',
+    summary: 'Table of tasks with status, dates and durations (-W = live)',
     options: {
       ...FILTERS,
       rate: { type: 'string', arg: '<n>', desc: 'Hourly rate, adds an Amount column' },
@@ -96,7 +107,7 @@ export const COMMANDS = [
   {
     group: 'Reports',
     name: 'log', aliases: ['l'], args: '<task>',
-    summary: 'Every session and adjustment of a task',
+    summary: 'Every session and adjustment of a task (-w = live)',
     options: { watch: { type: 'boolean', short: 'w', desc: 'Live view, clocks update every second' } },
     min: 1, max: 1, run: cmd.log, readOnly: true,
     examples: ['tmr log api', 'tmr l api -w'],
@@ -143,11 +154,11 @@ export const COMMANDS = [
   {
     group: 'Editing',
     name: 'delete', aliases: ['del', 'rm'], args: '[task|filter]',
-    summary: 'Delete tasks (asks for confirmation; a range matches tasks that started in it)',
+    summary: 'Delete tasks by name, status or range (asks first)',
     options: {
       all: { type: 'boolean', desc: 'Delete every task' },
       yes: { type: 'boolean', short: 'y', desc: 'Do not ask for confirmation' },
-      ...FILTERS,
+      ...DELETE_FILTERS,
     },
     max: 1, run: cmd.remove,
     examples: ['tmr rm "Redis Task"', 'tmr rm --status finished', 'tmr rm "tmp-*" -y', 'tmr rm --today', 'tmr rm --last 1h', 'tmr rm --month -s finished', 'tmr rm --since 01/11 --until 15/11', 'tmr rm --since 9:00 --until 10:30'],

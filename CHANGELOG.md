@@ -3,6 +3,13 @@
 All notable changes to this project are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project uses [Semantic Versioning](https://semver.org/).
 
+## [1.2.1] - 2026-12-01
+
+### Fixed
+
+- `tmr help delete` described the range options as "time tracked in" the range. They now say "tasks that started in" it, which is what delete matches.
+- The command list in `tmr --help` now mentions the live views (`-w`/`-W`) and `resume -A`.
+
 ## [1.2.0] - 2026-12-01
 
 ### Added
@@ -42,6 +49,7 @@ First release.
 - Shell completion for zsh and bash, covering commands and task names.
 - Safe storage: atomic writes, a lock against concurrent runs, data validation, schema versioning, and a data file only your user can read.
 
+[1.2.1]: https://github.com/arthurdaquinosilva/tmr/releases/tag/v1.2.1
 [1.2.0]: https://github.com/arthurdaquinosilva/tmr/releases/tag/v1.2.0
 [1.1.0]: https://github.com/arthurdaquinosilva/tmr/releases/tag/v1.1.0
 [1.0.0]: https://github.com/arthurdaquinosilva/tmr/releases/tag/v1.0.0
