@@ -327,7 +327,16 @@ export async function status(ctx) {
     return;
   }
   if (!values.watch) return void ok(renderStatus(ctx));
+  return watch(ctx, renderStatus);
+}
 
+/**
+ * Live view: redraw render(ctx) every second until Ctrl+C, reloading the data
+ * each time so changes made from other terminals show up. The first frame is
+ * rendered before anything else, so bad input (an unknown task) fails normally.
+ */
+async function watch(ctx, render) {
+  let body = render(ctx);
   const out = process.stdout;
   out.write('\x1b[?25l'); // hide cursor
   const restore = () => {
@@ -337,22 +346,26 @@ export async function status(ctx) {
   process.on('SIGINT', restore);
   process.on('SIGTERM', restore);
   for (;;) {
+    out.write('\x1b[H\x1b[2J' + body + '\n\n' + c.dim('  Watching · Ctrl+C to quit') + '\n');
+    await new Promise((r) => setTimeout(r, 1000));
     ctx.now = Date.now();
-    let body;
     try {
       ctx.db = load(); // pick up changes made from other terminals
-      body = renderStatus(ctx);
+      body = render(ctx);
     } catch (err) {
       body = c.red(`  ${err.message}`);
     }
-    out.write('\x1b[H\x1b[2J' + body + '\n\n' + c.dim('  Watching · Ctrl+C to quit') + '\n');
-    await new Promise((r) => setTimeout(r, 1000));
   }
 }
 
 // ───────────────────────── reports ─────────────────────────
 
 export function report(ctx) {
+  if (ctx.values.watch) return watch(ctx, renderReport);
+  ok(renderReport(ctx));
+}
+
+function renderReport(ctx) {
   const { db, now, values, positionals } = ctx;
   const cfg = db.config;
   const pattern = positionals[0];
@@ -370,8 +383,7 @@ export function report(ctx) {
   ].filter(Boolean);
 
   if (!tasks.length) {
-    ok(c.dim(`No tasks${filters.length ? ` matching ${filters.join(' · ')}` : ' yet. Start one with: tmr start <task>'}`));
-    return;
+    return c.dim(`No tasks${filters.length ? ` matching ${filters.join(' · ')}` : ' yet. Start one with: tmr start <task>'}`);
   }
 
   const columns = [
@@ -411,23 +423,29 @@ export function report(ctx) {
   ].filter(Boolean);
   if (notes.length) footer.push([notes.join(c.dim(' · ')), '']);
 
-  ok(table({ columns, rows, footer }));
+  return table({ columns, rows, footer });
 }
 
 export function log(ctx) {
+  if (ctx.values.watch) return watch(ctx, renderLog);
+  ok(renderLog(ctx));
+}
+
+function renderLog(ctx) {
   const { db, now, positionals } = ctx;
   const cfg = db.config;
   const task = requireTask(db, positionals[0]);
   const st = T.statusOf(task);
+  const lines = [];
 
-  ok(`${c.bold(task.key)}  ${statusBadge(st)}`);
-  if (task.description) ok(c.dim(task.description));
+  lines.push(`${c.bold(task.key)}  ${statusBadge(st)}`);
+  if (task.description) lines.push(c.dim(task.description));
   const meta = [
     `created ${formatDate(task.createdAt, cfg.dateFormat)} ${formatTime(new Date(task.createdAt).getTime())}`,
     `${task.sessions.length} session${task.sessions.length === 1 ? '' : 's'}`,
     task.finishedAt && `finished ${formatDate(task.finishedAt, cfg.dateFormat)} ${formatTime(new Date(task.finishedAt).getTime())}`,
   ].filter(Boolean);
-  ok(c.dim(meta.join(' · ')) + '\n');
+  lines.push(c.dim(meta.join(' · ')) + '\n');
 
   const entries = [
     ...task.sessions.map((s, i) => ({ t: new Date(s.start).getTime(), kind: 'session', s, i })),
@@ -435,8 +453,8 @@ export function log(ctx) {
   ].sort((x, y) => x.t - y.t);
 
   if (!entries.length) {
-    ok(c.dim('No time tracked yet.'));
-    return;
+    lines.push(c.dim('No time tracked yet.'));
+    return lines.join('\n');
   }
 
   const rows = entries.map((e) => {
@@ -469,7 +487,8 @@ export function log(ctx) {
   if (hasNotes) columns.push({ header: 'Note', max: 40, flex: true });
   else rows.forEach((r) => r.pop());
 
-  ok(table({ columns, rows, footer: [['', `${c.dim('Total')} ${c.bold(dur(T.totalMs(task, now)))}`]] }));
+  lines.push(table({ columns, rows, footer: [['', `${c.dim('Total')} ${c.bold(dur(T.totalMs(task, now)))}`]] }));
+  return lines.join('\n');
 }
 
 function exportRows(tasks, ctx, range) {

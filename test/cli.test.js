@@ -197,3 +197,50 @@ test('data file is private to the user', { skip: process.platform === 'win32' },
   run('add', 'a', '1m');
   assert.equal(fs.statSync(path.join(home, 'db.json')).mode & 0o777, 0o600);
 });
+
+/** Run a --watch command until it has drawn `frames` screens, then stop it. */
+function watchFrames(home, args, frames = 2) {
+  return new Promise((resolve, reject) => {
+    const child = spawn(process.execPath, [BIN, ...args], { env: { ...process.env, TMR_HOME: home, NO_COLOR: '1' } });
+    let out = '';
+    const timer = setTimeout(() => {
+      child.kill('SIGKILL');
+      reject(new Error(`watch did not draw ${frames} frames:\n${out}`));
+    }, 5000);
+    child.stdout.on('data', (d) => {
+      out += d;
+      const screens = out.split('\x1b[H\x1b[2J').slice(1);
+      if (screens.length > frames || (screens.length === frames && out.endsWith('quit\n'))) {
+        clearTimeout(timer);
+        child.kill('SIGTERM');
+        resolve(screens.slice(0, frames));
+      }
+    });
+  });
+}
+
+test('report --watch and log --watch redraw live and pick up changes from other runs', async () => {
+  const { home, run } = setup();
+  run('start', 'api', '--at', '30m');
+
+  const [first] = await watchFrames(home, ['report', '--watch']);
+  assert.match(first, /● running\s+│ api/);
+  assert.match(first, /Watching · Ctrl\+C to quit/);
+
+  const frames = await watchFrames(home, ['log', 'api', '-w']);
+  assert.match(frames[0], /api\s+● running/);
+  assert.match(frames[0], /now\s+│\s+00h 30m 0\ds/);
+
+  run('pause', 'api');
+  const [paused] = await watchFrames(home, ['r', '-W', '-s', 'paused'], 1);
+  assert.match(paused, /‖ paused\s+│ api/);
+});
+
+test('log --watch on an unknown task fails instead of watching', () => {
+  const { run } = setup();
+  run('start', 'api');
+  const r = run('log', 'nope', '-w');
+  assert.equal(r.code, 1);
+  assert.match(r.err, /nope/);
+  assert.doesNotMatch(r.out, /Watching/);
+});

@@ -23,8 +23,8 @@ It has no dependencies and needs Node ≥ 22.
 From a release (pick any version on the [releases page](https://github.com/arthurdaquinosilva/tmr/releases)):
 
 ```sh
-gh release download v1.0.0 -R arthurdaquinosilva/tmr -p '*.tgz' -D /tmp
-npm install -g /tmp/tmr-1.0.0.tgz
+gh release download v1.1.0 -R arthurdaquinosilva/tmr -p '*.tgz' -D /tmp
+npm install -g /tmp/tmr-1.1.0.tgz
 ```
 
 From a clone (handy if you want to hack on it, since `git pull` updates the command):
@@ -71,6 +71,17 @@ tmr r -s running,paused        # by status
 tmr r --since 01/11 --until 15/11 --rate 80 --round 15m   # billing view
 tmr log api                    # every session and adjustment of a task
 tmr export -f md --week        # json (default), csv, md; -o file
+```
+
+### Live clocks
+
+Add `--watch` to see the clocks tick every second. The view reloads your data on each tick, so starting, pausing or finishing a task in another terminal shows up right away. Press Ctrl+C to quit.
+
+```sh
+tmr st -w                      # running and paused tasks (-A for all)
+tmr r --watch                  # the full report table; works with every filter (-W for short)
+tmr r --today -s running,paused -W
+tmr log api -w                 # one task's sessions, the open one counting up
 ```
 
 ## Editing
