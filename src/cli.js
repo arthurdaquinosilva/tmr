@@ -37,10 +37,14 @@ export const COMMANDS = [
   {
     group: 'Tracking',
     name: 'start', aliases: ['s'], args: '<task> [description...]',
-    summary: 'Start a task (resumes it if it already exists)',
-    options: { at: AT, exclusive: { type: 'boolean', short: 'x', desc: 'Pause every other running task first' } },
-    min: 1, run: cmd.start,
-    examples: ['tmr start "Database Task" "index tuning"', 'tmr s api --at 9:15', 'tmr s api -x'],
+    summary: 'Start a task (resumes it if it already exists; -A = every paused and idle task)',
+    options: {
+      at: AT,
+      exclusive: { type: 'boolean', short: 'x', desc: 'Pause every other running task first' },
+      all: { type: 'boolean', short: 'A', desc: 'Start every paused and idle task (finished ones stay finished)' },
+    },
+    run: cmd.start,
+    examples: ['tmr start "Database Task" "index tuning"', 'tmr s api --at 9:15', 'tmr s api -x', 'tmr start --all'],
   },
   {
     group: 'Tracking',

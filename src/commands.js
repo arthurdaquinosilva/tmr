@@ -158,7 +158,30 @@ function atSuffix(ctx, at) {
   return ctx.values.at ? c.dim(` at ${formatTime(at)}`) : '';
 }
 
-export function start(ctx, { exclusive = false } = {}) {
+export function start(ctx, opts) {
+  const { positionals, values } = ctx;
+  if (values.all) return startAll(ctx);
+  if (!positionals.length) throw new InputError('Missing arguments: give a task name, or use --all to start every paused and idle task.\n\nUsage: tmr start <task> [description...]  |  tmr start --all');
+  return startOne(ctx, opts);
+}
+
+/** Start every task that isn't running or finished: paused ones and idle ones (e.g. made with `tmr new`). */
+function startAll(ctx) {
+  const { db, now, positionals, values } = ctx;
+  if (positionals.length) throw new InputError('Give a task or --all, not both');
+  if (values.exclusive) throw new InputError('--all and --exclusive conflict: only one task can run with --exclusive');
+  const targets = byStatus(db, now, T.PAUSED, T.IDLE).sort((a, b) => a.key.localeCompare(b.key));
+  if (!targets.length) throw new T.TaskError('Nothing to start: every task is already running or finished');
+  if (db.config.exclusive && targets.length + byStatus(db, now, T.RUNNING).length > 1) {
+    throw new T.TaskError('Exclusive mode is on, so only one task can run at a time. Start one: tmr start <task>\n  (or turn it off: tmr config exclusive false)');
+  }
+  for (const task of targets) {
+    ctx.positionals = [task.key];
+    startOne(ctx);
+  }
+}
+
+function startOne(ctx, { exclusive = false } = {}) {
   const { db, now, positionals, values } = ctx;
   const key = taskKey(positionals[0]);
   const description = positionals.slice(1).join(' ').trim();
@@ -244,7 +267,7 @@ export function resume(ctx) {
     if (!task) throw new T.TaskError('No paused task to resume');
   }
   ctx.positionals = [task.key];
-  return start(ctx);
+  return startOne(ctx);
 }
 
 /** Resume every task paused together in the last pause (e.g. by `tmr pause`). */
@@ -260,7 +283,7 @@ function resumeGroup(ctx) {
   }
   for (const task of group) {
     ctx.positionals = [task.key];
-    start(ctx);
+    startOne(ctx);
   }
 }
 

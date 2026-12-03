@@ -324,3 +324,33 @@ test('new creates an idle task that start then starts', () => {
   assert.match(run('report').out, /● running\s+│ Redis Task\s+│ caching layer/);
   assert.equal(run('create').code, 1); // name required
 });
+
+test('start --all starts every paused and idle task, never finished ones', () => {
+  const { run } = setup();
+  run('start', 'paused-one', '--at', '1h');
+  run('pause', 'paused-one');
+  run('new', 'idle-one');
+  run('start', 'done', '--at', '1h');
+  run('finish', 'done');
+  run('start', 'already-running');
+
+  const out = run('start', '--all').out;
+  assert.match(out, /Resumed\s+.*paused-one/);
+  assert.match(out, /Started\s+.*idle-one/);
+  assert.doesNotMatch(out, /done|already-running/);
+  assert.match(run('report').out, /4 tasks · ● 3 running · ✔ 1 finished/);
+
+  const none = run('s', '-A');
+  assert.equal(none.code, 1);
+  assert.match(none.err, /Nothing to start/);
+
+  assert.equal(run('start', 'x', '--all').code, 1); // a task and --all is ambiguous
+  assert.equal(run('start', '--all', '-x').code, 1); // conflicting flags
+  assert.match(run('start').err, /Missing arguments[\s\S]*--all/);
+
+  run('pause');
+  run('config', 'exclusive', 'true');
+  const ex = run('start', '--all');
+  assert.equal(ex.code, 1);
+  assert.match(ex.err, /Exclusive mode/);
+});

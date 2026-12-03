@@ -23,8 +23,8 @@ It has no dependencies and needs Node ≥ 22.
 From a release (pick any version on the [releases page](https://github.com/arthurdaquinosilva/tmr/releases)):
 
 ```sh
-gh release download v1.3.0 -R arthurdaquinosilva/tmr -p '*.tgz' -D /tmp
-npm install -g /tmp/tmr-1.3.0.tgz
+gh release download v1.4.0 -R arthurdaquinosilva/tmr -p '*.tgz' -D /tmp
+npm install -g /tmp/tmr-1.4.0.tgz
 ```
 
 From a clone (handy if you want to hack on it, since `git pull` updates the command):
@@ -40,6 +40,7 @@ Coming from `timer` (time-tracker-cli)? Run `tmr import` to copy your tasks over
 ```sh
 tmr start "Database Task" "index tuning"   # s   — start (or resume); the rest is the description
 tmr new "Redis Task" "caching layer"       # n   — create without starting (idle until you start it)
+tmr start --all                            # s -A — start every paused and idle task
 tmr switch "Git Task"                      # sw  — pause what's running, start this
 tmr pause "Git Task"                       # p   — pause one task…
 tmr pause                                  #     …or everything running
