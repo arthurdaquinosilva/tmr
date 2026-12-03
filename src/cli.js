@@ -21,6 +21,11 @@ const FILTERS = {
   sort: { type: 'string', arg: '<by>', desc: 'status (default), recent, name, time' },
 };
 
+const ADJUST_OPTIONS = {
+  all: { type: 'boolean', short: 'A', desc: 'Every unfinished task (then give only <time> [note])' },
+  status: { type: 'string', short: 's', arg: '<list>', desc: 'With --all: only these statuses, e.g. running or finished' },
+};
+
 // delete matches tasks by when they *started*, so its range options read differently.
 const DELETE_FILTERS = {
   ...FILTERS,
@@ -152,15 +157,18 @@ export const COMMANDS = [
   {
     group: 'Editing',
     name: 'add', aliases: [], args: '<task> <time> [note...]',
-    summary: 'Add time to a task, e.g. 1h2m3s (creates it if needed)',
-    min: 2, run: cmd.add,
-    examples: ['tmr add api 1h30m "meeting, forgot to start"'],
+    summary: 'Add time to a task, e.g. 1h2m3s (creates it if needed; -A = every unfinished task)',
+    options: ADJUST_OPTIONS,
+    min: 1, run: cmd.add,
+    examples: ['tmr add api 1h30m "meeting, forgot to start"', 'tmr add t3 15m', 'tmr add --all 30m "standup"', 'tmr add -A 10m -s running'],
   },
   {
     group: 'Editing',
     name: 'sub', aliases: ['subtract'], args: '<task> <time> [note...]',
-    summary: 'Subtract time from a task',
-    min: 2, run: cmd.subtract,
+    summary: 'Subtract time from a task (-A = every unfinished task)',
+    options: ADJUST_OPTIONS,
+    min: 1, run: cmd.subtract,
+    examples: ['tmr sub api 15m "long lunch"', 'tmr sub t3 5m', 'tmr sub --all 1h "lunch, forgot to pause"'],
   },
   {
     group: 'Editing',
@@ -239,7 +247,8 @@ function mainHelp() {
     '  -V, --version     Version',
     '  --no-color        Disable colors (or set NO_COLOR)',
     '',
-    c.dim('Task names are case-insensitive; quote names with spaces. Filters match substrings or globs ("client-*").'),
+    c.dim('Use a task\'s id (t1, t2… shown in status and report) or its name. Names are case-insensitive;'),
+    c.dim('quote names with spaces. Filters match substrings or globs ("client-*").'),
   );
   return out.join('\n');
 }

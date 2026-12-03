@@ -3,6 +3,18 @@
 All notable changes to this project are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project uses [Semantic Versioning](https://semver.org/).
 
+## [1.5.0] - 2026-12-03
+
+### Added
+
+- Every task has a short id (`t1`, `t2`, …), shown in `status`, `report`, `log`, `export` and every command's output. Type it anywhere a task name goes: `tmr up t1`, `tmr pause t1`, `tmr add t2 15m`. Ids never change and are never reused. Existing tasks get ids in the order they were created.
+- `add --all` / `sub --all` (`-A`) add or subtract the same time on every unfinished task, or only the statuses given with `-s`. It's all or nothing: if any task would go below zero, nothing changes. `tmr undo` reverts the whole batch.
+
+### Changed
+
+- The data file moves to schema v2 (it stores the ids). Older versions of tmr will refuse to open it and ask to be upgraded, instead of silently dropping the ids.
+- Names that look like ids (`t1`, `T12`) are reserved and can't be used for new tasks.
+
 ## [1.4.0] - 2026-12-03
 
 ### Added
@@ -61,6 +73,7 @@ First release.
 - Shell completion for zsh and bash, covering commands and task names.
 - Safe storage: atomic writes, a lock against concurrent runs, data validation, schema versioning, and a data file only your user can read.
 
+[1.5.0]: https://github.com/arthurdaquinosilva/tmr/releases/tag/v1.5.0
 [1.4.0]: https://github.com/arthurdaquinosilva/tmr/releases/tag/v1.4.0
 [1.3.0]: https://github.com/arthurdaquinosilva/tmr/releases/tag/v1.3.0
 [1.2.1]: https://github.com/arthurdaquinosilva/tmr/releases/tag/v1.2.1

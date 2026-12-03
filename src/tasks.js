@@ -16,7 +16,7 @@ const ms = (d) => new Date(d).getTime();
 const iso = (t) => new Date(t).toISOString();
 
 export function createTask(key, now) {
-  return { key, description: '', createdAt: iso(now), finishedAt: null, sessions: [], adjustments: [] };
+  return { id: null, key, description: '', createdAt: iso(now), finishedAt: null, sessions: [], adjustments: [] };
 }
 
 export function openSession(task) {

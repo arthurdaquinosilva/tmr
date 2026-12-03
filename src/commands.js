@@ -4,7 +4,7 @@ import path from 'node:path';
 import readline from 'node:readline/promises';
 
 import * as T from './tasks.js';
-import { DEFAULT_CONFIG, dbPath, load, swapWithBackup } from './store.js';
+import { DEFAULT_CONFIG, assignIds, dbPath, load, swapWithBackup } from './store.js';
 import {
   InputError,
   formatAgo,
@@ -24,7 +24,17 @@ import { c, ok, pad, statusBadge, statusIcon, table, truncate, warn, width } fro
 
 const dur = (ms) => formatDuration(ms);
 const short = (ms) => formatDuration(ms, { compact: true });
-const name = (task) => c.bold(task.key);
+/** "t3": the short id you can type instead of a task's name. */
+export const tid = (task) => `t${task.id}`;
+const ID_RE = /^t(\d+)$/i;
+const name = (task) => `${c.bold(task.key)} ${c.dim(`(${tid(task)})`)}`;
+
+/** Put a new task in the db and give it the next id. */
+function addTask(db, task) {
+  db.tasks[task.key] = task;
+  assignIds(db);
+  return task;
+}
 
 // ───────────────────────── task lookup ─────────────────────────
 
@@ -32,13 +42,20 @@ const name = (task) => c.bold(task.key);
 function taskKey(raw) {
   const key = String(raw ?? '').trim().replace(/\s+/g, ' ');
   if (!key) throw new InputError('Task name cannot be empty');
+  if (ID_RE.test(key)) throw new InputError(`No task has the id "${key}". Names like t1 are reserved for task ids.`);
   if (key.length > 200) throw new InputError('Task name is too long (max 200 characters)');
   if (/[\u0000-\u001f\u007f]/.test(key)) throw new InputError('Task name cannot contain control characters');
   return key;
 }
 
+/** Find a task by id (t3) or by name, ignoring case. */
 function findTask(db, rawKey) {
   const key = String(rawKey ?? '').trim().replace(/\s+/g, ' ');
+  const id = key.match(ID_RE);
+  if (id) {
+    const byId = Object.values(db.tasks).find((t) => t.id === Number(id[1]));
+    if (byId) return byId;
+  }
   if (db.tasks[key]) return db.tasks[key];
   const lower = key.toLowerCase();
   return Object.values(db.tasks).find((t) => t.key.toLowerCase() === lower) ?? null;
@@ -70,6 +87,8 @@ function implicitRunning(db, now, verb) {
 
 function matcher(pattern) {
   if (!pattern || pattern === 'all') return () => true;
+  const id = pattern.match(ID_RE);
+  if (id) return (t) => t.id === Number(id[1]);
   if (pattern.includes('*')) {
     const re = new RegExp('^' + pattern.split('*').map((p) => p.replace(/[.+?^${}()|[\]\\]/g, '\\$&')).join('.*') + '$', 'i');
     return (t) => re.test(t.key);
@@ -183,11 +202,11 @@ function startAll(ctx) {
 
 function startOne(ctx, { exclusive = false } = {}) {
   const { db, now, positionals, values } = ctx;
-  const key = taskKey(positionals[0]);
+  let task = findTask(db, positionals[0]); // by id (t3) or name
+  const key = task ? task.key : taskKey(positionals[0]);
   const description = positionals.slice(1).join(' ').trim();
   const at = values.at ? parseAt(values.at, now) : now;
 
-  let task = findTask(db, key);
   if (task && T.statusOf(task) === T.RUNNING) {
     if (exclusive || values.exclusive) pauseOthers(ctx, task, at);
     if (description) task.description = description;
@@ -200,8 +219,7 @@ function startOne(ctx, { exclusive = false } = {}) {
 
   const created = !task;
   if (created) {
-    task = T.createTask(key, at);
-    db.tasks[key] = task;
+    task = addTask(db, T.createTask(key, at));
   }
   const { before } = T.start(task, at, now);
   if (description) task.description = description;
@@ -215,15 +233,14 @@ function startOne(ctx, { exclusive = false } = {}) {
 /** Create a task without starting it (it stays idle until `tmr start`). */
 export function create(ctx) {
   const { db, now, positionals } = ctx;
-  const key = taskKey(positionals[0]);
-  const description = positionals.slice(1).join(' ').trim();
-  const existing = findTask(db, key);
+  const existing = findTask(db, positionals[0]);
   if (existing) {
     throw new T.TaskError(`"${existing.key}" already exists (${T.statusOf(existing)}). Start it with: tmr start "${existing.key}"`);
   }
-  const task = T.createTask(key, now);
+  const key = taskKey(positionals[0]);
+  const description = positionals.slice(1).join(' ').trim();
+  const task = addTask(db, T.createTask(key, now));
   task.description = description;
-  db.tasks[key] = task;
   ok(`${statusIcon(T.IDLE)} ${c.green('Created ')} ${name(task)}${description ? c.dim(` · ${truncate(description, 40)}`) : ''} ${c.dim(`· start it with: tmr start "${key}"`)}`);
   ctx.dirty = true;
 }
@@ -336,6 +353,7 @@ function renderStatus(ctx) {
     lines.push(c.dim('  Nothing running or paused. Start something: ') + 'tmr start <task>');
   } else {
     const nameW = Math.min(32, Math.max(...tasks.map((t) => width(t.key))));
+    const idW = Math.max(...tasks.map((t) => tid(t).length));
     for (const t of tasks) {
       const st = T.statusOf(t);
       let detail;
@@ -346,7 +364,7 @@ function renderStatus(ctx) {
         detail = c.dim(`last active ${formatAgo(now - T.lastActivity(t, now))}`);
       }
       const desc = t.description ? '  ' + c.dim(truncate(t.description, 40)) : '';
-      lines.push(`  ${pad(statusBadge(st), 10)}  ${pad(c.bold(truncate(t.key, nameW)), nameW)}  ${pad(detail, 24)}  ${dur(T.totalMs(t, now))}${desc}`);
+      lines.push(`  ${pad(c.dim(tid(t)), idW, 'right')}  ${pad(statusBadge(st), 10)}  ${pad(c.bold(truncate(t.key, nameW)), nameW)}  ${pad(detail, 24)}  ${dur(T.totalMs(t, now))}${desc}`);
     }
   }
   const today = todayStats(ctx);
@@ -372,6 +390,7 @@ function statusJson(ctx) {
     tasks: statusTasks(ctx).map((t) => {
       const s = T.openSession(t);
       return {
+        id: tid(t),
         key: t.key,
         status: T.statusOf(t),
         description: t.description,
@@ -457,6 +476,7 @@ function renderReport(ctx) {
   }
 
   const columns = [
+    { header: 'ID', align: 'right' },
     { header: 'Status' },
     { header: 'Task', max: 32, flex: true, min: 10 },
     { header: 'Description', max: 40, flex: true, min: 8 },
@@ -472,6 +492,7 @@ function renderReport(ctx) {
     const st = T.statusOf(t);
     const time = st === T.RUNNING ? c.green(dur(ms)) : dur(ms);
     const row = [
+      c.dim(tid(t)),
       statusBadge(st),
       t.key,
       t.description || c.dim('—'),
@@ -508,7 +529,7 @@ function renderLog(ctx) {
   const st = T.statusOf(task);
   const lines = [];
 
-  lines.push(`${c.bold(task.key)}  ${statusBadge(st)}`);
+  lines.push(`${c.dim(tid(task))}  ${c.bold(task.key)}  ${statusBadge(st)}`);
   if (task.description) lines.push(c.dim(task.description));
   const meta = [
     `created ${formatDate(task.createdAt, cfg.dateFormat)} ${formatTime(new Date(task.createdAt).getTime())}`,
@@ -563,6 +584,7 @@ function renderLog(ctx) {
 
 function exportRows(tasks, ctx, range) {
   return tasks.map((t) => ({
+    id: tid(t),
     key: t.key,
     status: T.statusOf(t),
     description: t.description,
@@ -642,20 +664,56 @@ export function rename(ctx) {
 }
 
 function adjustCmd(ctx, sign) {
-  const { db, now, positionals } = ctx;
+  const { db, now, positionals, values } = ctx;
+  if (values.all) return adjustAll(ctx, sign);
+  if (values.status) throw new InputError('--status only works together with --all');
+  if (positionals.length < 2) {
+    throw new InputError(`Missing arguments. Use: tmr ${sign > 0 ? 'add' : 'sub'} <task> <time> [note], or tmr ${sign > 0 ? 'add' : 'sub'} --all <time> [note]`);
+  }
   const [rawKey, time, ...note] = positionals;
-  const key = taskKey(rawKey);
   const delta = parseDuration(time) * sign;
   if (delta === 0) throw new InputError('Duration must be greater than zero');
-  let task = findTask(db, key);
+  let task = findTask(db, rawKey); // by id (t3) or name
   if (!task) {
-    if (sign < 0) requireTask(db, key);
-    task = T.createTask(key, now);
-    db.tasks[key] = task;
+    if (sign < 0) requireTask(db, rawKey);
+    task = addTask(db, T.createTask(taskKey(rawKey), now));
   }
   T.adjust(task, delta, note.join(' ').trim(), now);
   const verb = sign > 0 ? c.green(`Added ${short(Math.abs(delta))} to`) : c.yellow(`Subtracted ${short(-delta)} from`);
   ok(`${c.green('✔')} ${verb} ${name(task)} ${c.dim(`· total ${short(T.totalMs(task, now))}`)}`);
+  ctx.dirty = true;
+}
+
+/** Add or subtract the same time on many tasks: every unfinished task, or the statuses in --status. */
+function adjustAll(ctx, sign) {
+  const { db, now, positionals, values } = ctx;
+  const verbWord = sign > 0 ? 'add' : 'sub';
+  const [time, ...note] = positionals;
+  if (!time) throw new InputError(`Missing time. Use: tmr ${verbWord} --all <time> [note]`);
+  let delta;
+  try {
+    delta = parseDuration(time) * sign;
+  } catch {
+    throw new InputError(`"${time}" is not a time. With --all, don't name a task: tmr ${verbWord} --all <time> [note]`);
+  }
+  if (delta === 0) throw new InputError('Duration must be greater than zero');
+  const statuses = parseStatuses(values.status) ?? [T.RUNNING, T.PAUSED, T.IDLE];
+  const targets = byStatus(db, now, ...statuses).sort((a, b) => a.id - b.id);
+  if (!targets.length) {
+    throw new T.TaskError(values.status ? `No ${statuses.join('/')} tasks` : 'No unfinished tasks. To include finished ones: -s finished');
+  }
+  // All or nothing: check every task before changing any.
+  const short_ = targets.filter((t) => T.totalMs(t, now) + delta < 0);
+  if (short_.length) {
+    const list = short_.map((t) => `${t.key} (${tid(t)}) has ${short(T.totalMs(t, now))}`).join(', ');
+    throw new T.TaskError(`Can't subtract ${short(-delta)}: ${list}. Nothing was changed.`);
+  }
+  for (const task of targets) {
+    T.adjust(task, delta, note.join(' ').trim(), now);
+    const verb = sign > 0 ? c.green(`Added ${short(delta)} to`) : c.yellow(`Subtracted ${short(-delta)} from`);
+    ok(`${c.green('✔')} ${verb} ${name(task)} ${c.dim(`· total ${short(T.totalMs(task, now))}`)}`);
+  }
+  ok(c.dim(`${targets.length} task${targets.length === 1 ? '' : 's'} changed · tmr undo reverts all of them`));
   ctx.dirty = true;
 }
 
@@ -687,7 +745,7 @@ export async function remove(ctx) {
   const cfg = db.config;
   const started = (t) => T.firstActivity(t);
   const preview = tasks.slice(0, 8).map(
-    (t) => `  ${statusIcon(T.statusOf(t))} ${t.key} ${c.dim(`${short(T.totalMs(t, ctx.now))} · started ${formatDate(started(t), cfg.dateFormat)} ${formatTime(started(t))}`)}`,
+    (t) => `  ${statusIcon(T.statusOf(t))} ${c.dim(tid(t))} ${t.key} ${c.dim(`${short(T.totalMs(t, ctx.now))} · started ${formatDate(started(t), cfg.dateFormat)} ${formatTime(started(t))}`)}`,
   );
   if (tasks.length > 8) preview.push(c.dim(`  … and ${tasks.length - 8} more`));
   if (!values.yes) {
@@ -806,7 +864,7 @@ export function importOld(ctx) {
       sessions,
       adjustments: [],
     };
-    if (!values['dry-run']) db.tasks[key] = task;
+    if (!values['dry-run']) addTask(db, task);
     imported++;
     ok(`  ${statusBadge(T.statusOf(task))}  ${pad(key, 24)} ${dur(T.totalMs(task, now))}`);
   }

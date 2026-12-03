@@ -354,3 +354,80 @@ test('start --all starts every paused and idle task, never finished ones', () =>
   assert.equal(ex.code, 1);
   assert.match(ex.err, /Exclusive mode/);
 });
+
+test('tasks get short ids (t1, t2…) usable wherever a name is', () => {
+  const { run, db } = setup();
+  run('new', 'alpha');
+  run('start', 'beta');
+  run('new', 'gamma');
+  assert.deepEqual(Object.values(db().tasks).map((t) => [t.key, t.id]), [['alpha', 1], ['beta', 2], ['gamma', 3]]);
+  assert.equal(db().nextId, 4);
+
+  assert.match(run('report').out, /║ t1 │ ○ idle\s+│ alpha/);
+  assert.match(run().out, /t2\s+● running\s+beta/);
+
+  assert.match(run('start', 't1').out, /Started\s+alpha \(t1\)/);
+  assert.match(run('pause', 'T1').out, /Paused\s+alpha \(t1\)/); // case-insensitive
+  assert.match(run('up', 't1').out, /Resumed\s+alpha \(t1\)/);
+  assert.match(run('add', 't3', '15m').out, /Added 15m 00s to gamma \(t3\)/);
+  assert.match(run('log', 't3').out, /^t3\s+gamma/);
+  assert.match(run('finish', 't2').out, /beta/);
+  assert.match(run('rename', 't3', 'delta').out, /delta \(t3\)/);
+  assert.equal(JSON.parse(run('export').out).find((t) => t.key === 'delta').id, 't3');
+
+  // ids are never reused, even after a delete
+  run('rm', 't3', '-y');
+  run('new', 'epsilon');
+  assert.equal(db().tasks.epsilon.id, 4);
+
+  // names that look like ids are reserved
+  const bad = run('new', 't9');
+  assert.equal(bad.code, 1);
+  assert.match(bad.err, /reserved for task ids/);
+  assert.match(run('pause', 't99').err, /No task has the id "t99"/);
+  assert.match(run('new', 't1').err, /"alpha" already exists/);
+});
+
+test('an old data file without ids gets them, oldest task first', () => {
+  const { home, run, db } = setup();
+  const task = (key, createdAt) => ({ key, description: '', createdAt, finishedAt: null, sessions: [], adjustments: [] });
+  fs.mkdirSync(home, { recursive: true });
+  fs.writeFileSync(path.join(home, 'db.json'), JSON.stringify({
+    version: 1,
+    tasks: { newer: task('newer', '2026-11-20T10:00:00.000Z'), older: task('older', '2026-11-01T10:00:00.000Z') },
+  }));
+  const report = run('report').out;
+  assert.match(report, /║ t1 │ ○ idle\s+│ older/);
+  assert.match(report, /║ t2 │ ○ idle\s+│ newer/);
+  run('new', 'third');
+  const data = db();
+  assert.equal(data.version, 2);
+  assert.deepEqual([data.tasks.older.id, data.tasks.newer.id, data.tasks.third.id], [1, 2, 3]);
+});
+
+test('add / sub --all change every unfinished task, all or nothing', () => {
+  const { run, db } = setup();
+  run('start', 'a', '--at', '1h');
+  run('add', 'b', '20m');
+  run('start', 'done', '--at', '1h');
+  run('finish', 'done');
+
+  const out = run('add', '--all', '30m', 'stand', 'up').out;
+  assert.match(out, /Added 30m 00s to a \(t1\)/);
+  assert.match(out, /Added 30m 00s to b \(t2\)/);
+  assert.doesNotMatch(out, /done/);
+  assert.match(out, /2 tasks changed/);
+  assert.equal(db().tasks.b.adjustments.at(-1).note, 'stand up');
+
+  // b has 50m: subtracting 1h from everyone must fail and change nothing
+  const before = JSON.stringify(db());
+  const r = run('sub', '-A', '1h');
+  assert.equal(r.code, 1);
+  assert.match(r.err, /b \(t2\) has 50m[\s\S]*Nothing was changed/);
+  assert.equal(JSON.stringify(db()), before);
+
+  assert.match(run('sub', '-A', '10m', '-s', 'finished').out, /Subtracted 10m 00s from done \(t3\)[\s\S]*1 task changed/);
+  assert.match(run('add', '--all', 'b', '5m').err, /"b" is not a time/);
+  assert.match(run('add', 'b', '5m', '-s', 'running').err, /only works together with --all/);
+  assert.match(run('add', 'b').err, /Missing arguments/);
+});

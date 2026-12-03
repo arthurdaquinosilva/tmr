@@ -2,7 +2,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
-export const SCHEMA_VERSION = 1;
+// v2: tasks have a numeric id (shown as t1, t2…) and the file keeps nextId.
+export const SCHEMA_VERSION = 2;
 
 export const DEFAULT_CONFIG = {
   exclusive: false, // starting a task pauses every other running task
@@ -28,6 +29,24 @@ const lockPath = () => `${dbPath()}.lock`;
 // ───────────────────────── validation ─────────────────────────
 
 const validDate = (v) => typeof v === 'string' && !Number.isNaN(Date.parse(v));
+const validId = (v) => Number.isInteger(v) && v > 0;
+
+/**
+ * Give every task without a (unique) id the next free one, oldest task first.
+ * Ids are never reused: nextId only grows, so t3 keeps meaning the same task.
+ */
+export function assignIds(db) {
+  const seen = new Set();
+  const missing = [];
+  for (const t of Object.values(db.tasks)) {
+    if (validId(t.id) && !seen.has(t.id)) seen.add(t.id);
+    else missing.push(t);
+  }
+  let next = Math.max(validId(db.nextId) ? db.nextId : 1, ...[...seen].map((id) => id + 1));
+  missing.sort((a, b) => Date.parse(a.createdAt) - Date.parse(b.createdAt) || a.key.localeCompare(b.key));
+  for (const t of missing) t.id = next++;
+  db.nextId = next;
+}
 
 function normalizeTask(mapKey, raw, file) {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
@@ -44,6 +63,7 @@ function normalizeTask(mapKey, raw, file) {
     .filter((a) => a && Number.isFinite(a.ms) && validDate(a.at))
     .map((a) => ({ ms: a.ms, at: a.at, note: typeof a.note === 'string' ? a.note : '' }));
   return {
+    id: validId(raw.id) ? raw.id : null,
     key: typeof raw.key === 'string' && raw.key.trim() ? raw.key : mapKey,
     description: typeof raw.description === 'string' ? raw.description : '',
     createdAt: validDate(raw.createdAt) ? raw.createdAt : (sessions[0]?.start ?? adjustments[0]?.at ?? new Date().toISOString()),
@@ -68,7 +88,9 @@ function normalize(data, file) {
   for (const [k, v] of Object.entries(data.config ?? {})) {
     if (k in DEFAULT_CONFIG && typeof v === typeof DEFAULT_CONFIG[k]) config[k] = v;
   }
-  return { version: SCHEMA_VERSION, tasks, config };
+  const db = { version: SCHEMA_VERSION, nextId: data.nextId, tasks, config };
+  assignIds(db);
+  return db;
 }
 
 // ───────────────────────── read / write ─────────────────────────
@@ -102,8 +124,9 @@ export function save(db) {
   const file = dbPath();
   fs.mkdirSync(path.dirname(file), { recursive: true });
   const config = Object.fromEntries(Object.entries(db.config).filter(([k, v]) => DEFAULT_CONFIG[k] !== v));
+  assignIds(db);
   if (fs.existsSync(file)) fs.copyFileSync(file, backupPath());
-  writeAtomic(file, JSON.stringify({ version: SCHEMA_VERSION, tasks: db.tasks, config }, null, 2) + '\n');
+  writeAtomic(file, JSON.stringify({ version: SCHEMA_VERSION, nextId: db.nextId, tasks: db.tasks, config }, null, 2) + '\n');
 }
 
 /** Swap db.json and db.json.bak. Running it twice is a redo. Returns the backup's mtime. */

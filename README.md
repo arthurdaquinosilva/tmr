@@ -6,16 +6,16 @@ A tiny time tracker for the terminal that shows what's **running**, **paused**, 
 It has no dependencies and needs Node ≥ 22.
 
 ```
-╔════════════╤═══════════════════╤═══════════════╤═══════╤═════════════╗
-║ Status     │ Task              │ Description   │ Dates │    Duration ║
-╟────────────┼───────────────────┼───────────────┼───────┼─────────────╢
-║ ● running  │ Database Task     │ index tuning  │ 21/11 │ 00h 36m 08s ║
-║ ‖ paused   │ Git Task          │ —             │ 21/11 │ 00h 13m 43s ║
-║ ‖ paused   │ C Compiler Task   │ —             │ 21/11 │ 00h 02m 36s ║
-║ ✔ finished │ Redis Task        │ caching layer │ 21/11 │ 00h 02m 18s ║
-╟────────────┴───────────────────┴───────────────┴───────┴─────────────╢
-║ 4 tasks · ● 1 running · ‖ 2 paused · ✔ 1 finished  Total 00h 54m 45s ║
-╚══════════════════════════════════════════════════════════════════════╝
+╔════╤════════════╤═════════════════╤═══════════════╤═══════╤═════════════╗
+║ ID │ Status     │ Task            │ Description   │ Dates │    Duration ║
+╟────┼────────────┼─────────────────┼───────────────┼───────┼─────────────╢
+║ t1 │ ● running  │ Database Task   │ index tuning  │ 21/11 │ 00h 36m 08s ║
+║ t2 │ ‖ paused   │ Git Task        │ —             │ 21/11 │ 00h 13m 43s ║
+║ t3 │ ‖ paused   │ C Compiler Task │ —             │ 21/11 │ 00h 02m 36s ║
+║ t4 │ ✔ finished │ Redis Task      │ caching layer │ 21/11 │ 00h 02m 18s ║
+╟────┴────────────┴─────────────────┴───────────────┴───────┴─────────────╢
+║ 4 tasks · ● 1 running · ‖ 2 paused · ✔ 1 finished     Total 00h 54m 45s ║
+╚═════════════════════════════════════════════════════════════════════════╝
 ```
 
 ## Install
@@ -23,8 +23,8 @@ It has no dependencies and needs Node ≥ 22.
 From a release (pick any version on the [releases page](https://github.com/arthurdaquinosilva/tmr/releases)):
 
 ```sh
-gh release download v1.4.0 -R arthurdaquinosilva/tmr -p '*.tgz' -D /tmp
-npm install -g /tmp/tmr-1.4.0.tgz
+gh release download v1.5.0 -R arthurdaquinosilva/tmr -p '*.tgz' -D /tmp
+npm install -g /tmp/tmr-1.5.0.tgz
 ```
 
 From a clone (handy if you want to hack on it, since `git pull` updates the command):
@@ -51,6 +51,8 @@ tmr                                        # status: running/paused tasks + toda
 tmr st -w                                  # live status, refreshes every second
 ```
 
+Every task has a short id (`t1`, `t2`, …) shown in `tmr st` and `tmr report`. You can type it anywhere a task name goes: `tmr up t1`, `tmr pause t1`, `tmr log t3`, `tmr add t2 15m`. Ids never change and are never reused, even after a task is deleted.
+
 Task names are case-insensitive. Quote them if they contain spaces.
 
 ### Fixing mistakes
@@ -61,6 +63,8 @@ tmr pause --at 20m             # stopped 20 minutes ago
 tmr cancel                     # throw away a session started by mistake
 tmr add api 1h "meeting"       # log time without a timer
 tmr sub api 15m "long lunch"
+tmr add --all 30m "standup"    # same time on every unfinished task (-A)
+tmr sub -A 1h -s running       # only the running ones; all or nothing
 tmr undo                       # undo the last change (run again to redo)
 ```
 
