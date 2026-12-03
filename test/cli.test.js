@@ -431,3 +431,49 @@ test('add / sub --all change every unfinished task, all or nothing', () => {
   assert.match(run('add', 'b', '5m', '-s', 'running').err, /only works together with --all/);
   assert.match(run('add', 'b').err, /Missing arguments/);
 });
+
+test('threshold highlights durations at or above it, on the number shown', () => {
+  const { home, run } = setup();
+  run('start', 'long', '--at', '2h');
+  run('start', 'short', '--at', '10m');
+  assert.doesNotMatch(run('report').out, /⚑/); // off by default
+
+  assert.match(run('config', 'threshold', '1h').out, /threshold = "1h"/);
+  const report = run('report').out;
+  assert.match(report, /long[^\n]*0\ds ⚑/);
+  assert.match(report, /short[^\n]*0\ds ║/); // under the threshold: no marker
+  assert.match(run().out, /long[^\n]*⚑/); // status view
+  assert.match(run('log', 'long').out, /Total 02h 00m 0\ds ⚑/);
+  const json = JSON.parse(run('st', '--json').out);
+  const over = Object.fromEntries(json.tasks.map((t) => [t.key, t.overThreshold]));
+  assert.deepEqual(over, { long: true, short: false });
+
+  // compared with the number shown: with --last 30m, "long" shows 30m, so no marker
+  assert.doesNotMatch(run('report', '--last', '30m').out, /⚑/);
+
+  // red when color is on
+  const colored = spawnSync(process.execPath, [BIN, 'report', '--color'], { env: { ...process.env, TMR_HOME: home }, encoding: 'utf8' }).stdout;
+  assert.match(colored, /\x1b\[31m02h 00m 0\ds\x1b\[39m/);
+
+  assert.match(run('config', 'threshold', '0').out, /threshold = ""/); // 0 turns it off
+  assert.doesNotMatch(run('report').out, /⚑/);
+  assert.equal(run('config', 'threshold', 'soon').code, 1);
+});
+
+test('changing the threshold shows up in a running live view', async () => {
+  const { home, run } = setup();
+  run('start', 'api', '--at', '2h');
+  const child = spawn(process.execPath, [BIN, 'st', '-w'], { env: { ...process.env, TMR_HOME: home, NO_COLOR: '1' } });
+  let out = '';
+  child.stdout.on('data', (d) => (out += d));
+  const frames = () => out.split('\x1b[H\x1b[2J').slice(1);
+  const until = async (cond) => {
+    for (let i = 0; i < 50 && !cond(); i++) await new Promise((r) => setTimeout(r, 100));
+  };
+  await until(() => frames().length >= 1);
+  assert.doesNotMatch(frames()[0], /⚑/);
+  run('config', 'threshold', '1h'); // set while the view is open
+  await until(() => /⚑/.test(frames().at(-1) ?? ''));
+  child.kill('SIGTERM');
+  assert.match(frames().at(-1), /api[^\n]*⚑/);
+});

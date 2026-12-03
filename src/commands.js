@@ -20,9 +20,26 @@ import {
   roundUp,
   startOfDay,
 } from './time.js';
-import { c, ok, pad, statusBadge, statusIcon, table, truncate, warn, width } from './ui.js';
+import { c, colorEnabled, ok, pad, statusBadge, statusIcon, table, truncate, warn, width } from './ui.js';
 
 const dur = (ms) => formatDuration(ms);
+
+/** The threshold setting in ms (0 = off). */
+const thresholdMs = (cfg) => (cfg.threshold ? parseDuration(cfg.threshold) : 0);
+const isOver = (ms, cfg) => {
+  const limit = thresholdMs(cfg);
+  return limit > 0 && ms >= limit;
+};
+
+/**
+ * A duration as shown in a view: red when it reaches the threshold (with a ⚑
+ * marker instead when color is off), otherwise green while running.
+ */
+function durShown(ms, cfg, { running = false } = {}) {
+  const text = dur(ms);
+  if (isOver(ms, cfg)) return colorEnabled() ? c.red(text) : `${text} ⚑`;
+  return running ? c.green(text) : text;
+}
 const short = (ms) => formatDuration(ms, { compact: true });
 /** "t3": the short id you can type instead of a task's name. */
 export const tid = (task) => `t${task.id}`;
@@ -364,7 +381,7 @@ function renderStatus(ctx) {
         detail = c.dim(`last active ${formatAgo(now - T.lastActivity(t, now))}`);
       }
       const desc = t.description ? '  ' + c.dim(truncate(t.description, 40)) : '';
-      lines.push(`  ${pad(c.dim(tid(t)), idW, 'right')}  ${pad(statusBadge(st), 10)}  ${pad(c.bold(truncate(t.key, nameW)), nameW)}  ${pad(detail, 24)}  ${dur(T.totalMs(t, now))}${desc}`);
+      lines.push(`  ${pad(c.dim(tid(t)), idW, 'right')}  ${pad(statusBadge(st), 10)}  ${pad(c.bold(truncate(t.key, nameW)), nameW)}  ${pad(detail, 24)}  ${durShown(T.totalMs(t, now), ctx.db.config)}${desc}`);
     }
   }
   const today = todayStats(ctx);
@@ -397,6 +414,7 @@ function statusJson(ctx) {
         since: s ? s.start : null,
         sessionSeconds: s ? secs(T.sessionMs(s, now)) : null,
         totalSeconds: secs(T.totalMs(t, now)),
+        overThreshold: isOver(T.totalMs(t, now), ctx.db.config),
         lastActivity: new Date(T.lastActivity(t, now)).toISOString(),
       };
     }),
@@ -490,7 +508,7 @@ function renderReport(ctx) {
     const ms = roundUp(T.totalMs(t, now, range), round);
     total += ms;
     const st = T.statusOf(t);
-    const time = st === T.RUNNING ? c.green(dur(ms)) : dur(ms);
+    const time = durShown(ms, cfg, { running: st === T.RUNNING });
     const row = [
       c.dim(tid(t)),
       statusBadge(st),
@@ -578,7 +596,9 @@ function renderLog(ctx) {
   if (hasNotes) columns.push({ header: 'Note', max: 40, flex: true });
   else rows.forEach((r) => r.pop());
 
-  lines.push(table({ columns, rows, footer: [['', `${c.dim('Total')} ${c.bold(dur(T.totalMs(task, now)))}`]] }));
+  const total = T.totalMs(task, now);
+  const totalText = isOver(total, cfg) ? durShown(total, cfg) : c.bold(dur(total));
+  lines.push(table({ columns, rows, footer: [['', `${c.dim('Total')} ${totalText}`]] }));
   return lines.join('\n');
 }
 
@@ -768,6 +788,7 @@ const CONFIG_HELP = {
   rate: 'number  Default hourly rate for reports (0 = off)',
   currency: 'text  Currency symbol for amounts',
   round: 'duration  Round each task up in reports, e.g. 15m (empty = off)',
+  threshold: 'duration  Show durations at or above this in red, e.g. 8h (empty = off)',
   color: 'auto|always|never  Colored output',
 };
 
@@ -787,6 +808,9 @@ function coerceConfig(key, value) {
     case 'round':
       if (value) parseDuration(value);
       return value;
+    case 'threshold':
+      // "0" or "" turns it off
+      return value && parseDuration(value) > 0 ? value : '';
     case 'color':
       if (!['auto', 'always', 'never'].includes(value)) throw new InputError('color must be auto, always or never');
       return value;

@@ -11,6 +11,7 @@ export const DEFAULT_CONFIG = {
   rate: 0, // default hourly rate for reports (0 = off)
   currency: '$',
   round: '', // round each task's total up in reports, e.g. 15m
+  threshold: '', // durations at or above this are highlighted, e.g. 8h
   color: 'auto', // auto | always | never
 };
 
