@@ -44,6 +44,13 @@ export const COMMANDS = [
   },
   {
     group: 'Tracking',
+    name: 'new', aliases: ['create', 'n'], args: '<task> [description...]',
+    summary: 'Create a task without starting it (it stays idle)',
+    min: 1, run: cmd.create,
+    examples: ['tmr new "Database Task" "index tuning"', 'tmr n api && tmr start api'],
+  },
+  {
+    group: 'Tracking',
     name: 'switch', aliases: ['sw'], args: '<task> [description...]',
     summary: 'Pause whatever is running and start/resume this task',
     options: { at: AT }, min: 1, run: cmd.switchTo,
@@ -221,7 +228,7 @@ function mainHelp() {
   out.push(
     '',
     c.bold('Statuses'),
-    `  ${c.green('● running')}  ${c.yellow('‖ paused')}  ${c.gray('○ idle')} ${c.dim('(only manual time)')}  ${c.blue('✔ finished')}`,
+    `  ${c.green('● running')}  ${c.yellow('‖ paused')}  ${c.gray('○ idle')} ${c.dim('(not started yet, or only manual time)')}  ${c.blue('✔ finished')}`,
     '',
     c.bold('Global options'),
     '  -h, --help        Help (also: tmr help <command>)',

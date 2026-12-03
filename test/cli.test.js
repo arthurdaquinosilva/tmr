@@ -304,3 +304,23 @@ test('--since/--until accept times, --last and --month filter reports', () => {
   assert.match(run('report', '--month').out, /api/);
   assert.match(run('report', '--since', '90m').out, /Total 00h (29m 5\d|30m 0\d)s/);
 });
+
+test('new creates an idle task that start then starts', () => {
+  const { run, db } = setup();
+  const out = run('new', 'Redis Task', 'caching', 'layer').out;
+  assert.match(out, /Created\s+.*Redis Task/);
+  const t = db().tasks['Redis Task'];
+  assert.equal(t.description, 'caching layer');
+  assert.equal(t.sessions.length, 0);
+  assert.match(run('report').out, /○ idle\s+│ Redis Task\s+│ caching layer[\s\S]*00h 00m 00s/);
+  assert.doesNotMatch(run().out, /Redis Task/); // status shows only running/paused
+
+  // already exists, whatever the case
+  const dup = run('n', 'redis task');
+  assert.equal(dup.code, 1);
+  assert.match(dup.err, /"Redis Task" already exists \(idle\)/);
+
+  assert.match(run('start', 'redis task').out, /Started\s+.*Redis Task/);
+  assert.match(run('report').out, /● running\s+│ Redis Task\s+│ caching layer/);
+  assert.equal(run('create').code, 1); // name required
+});

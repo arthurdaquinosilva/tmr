@@ -189,6 +189,22 @@ export function start(ctx, { exclusive = false } = {}) {
   ctx.dirty = true;
 }
 
+/** Create a task without starting it (it stays idle until `tmr start`). */
+export function create(ctx) {
+  const { db, now, positionals } = ctx;
+  const key = taskKey(positionals[0]);
+  const description = positionals.slice(1).join(' ').trim();
+  const existing = findTask(db, key);
+  if (existing) {
+    throw new T.TaskError(`"${existing.key}" already exists (${T.statusOf(existing)}). Start it with: tmr start "${existing.key}"`);
+  }
+  const task = T.createTask(key, now);
+  task.description = description;
+  db.tasks[key] = task;
+  ok(`${statusIcon(T.IDLE)} ${c.green('Created ')} ${name(task)}${description ? c.dim(` · ${truncate(description, 40)}`) : ''} ${c.dim(`· start it with: tmr start "${key}"`)}`);
+  ctx.dirty = true;
+}
+
 export function switchTo(ctx) {
   return start(ctx, { exclusive: true });
 }

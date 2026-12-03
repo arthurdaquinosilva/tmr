@@ -3,6 +3,12 @@
 All notable changes to this project are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project uses [Semantic Versioning](https://semver.org/).
 
+## [1.3.0] - 2026-12-03
+
+### Added
+
+- `new <task> [description]` (aliases `create`, `n`) creates a task without starting it. It stays idle until `tmr start`. Creating a name that already exists is an error that says how to start it.
+
 ## [1.2.1] - 2026-12-01
 
 ### Fixed
@@ -49,6 +55,7 @@ First release.
 - Shell completion for zsh and bash, covering commands and task names.
 - Safe storage: atomic writes, a lock against concurrent runs, data validation, schema versioning, and a data file only your user can read.
 
+[1.3.0]: https://github.com/arthurdaquinosilva/tmr/releases/tag/v1.3.0
 [1.2.1]: https://github.com/arthurdaquinosilva/tmr/releases/tag/v1.2.1
 [1.2.0]: https://github.com/arthurdaquinosilva/tmr/releases/tag/v1.2.0
 [1.1.0]: https://github.com/arthurdaquinosilva/tmr/releases/tag/v1.1.0
