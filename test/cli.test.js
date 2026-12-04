@@ -622,3 +622,36 @@ test('workHours limits the time a forecast counts', () => {
   run('config', 'workHours', '--unset');
   assert.match(run('report').out, /on track/);
 });
+
+test('due / estimate --all set every unfinished task; no task lists them', () => {
+  const { run, db } = setup();
+  assert.match(run('due').out, /No deadlines or estimates yet/);
+  run('new', 'a');
+  run('start', 'b');
+  run('start', 'c');
+  run('finish', 'c');
+
+  const out = run('due', '--all', 'tomorrow 18:00').out;
+  assert.match(out, /2 tasks due /);
+  assert.match(out, /t1\s+a\s+.*left · no estimate/);
+  assert.match(out, /tmr undo reverts all of them/);
+  const tasks = Object.values(db().tasks);
+  assert.ok(tasks.find((t) => t.key === 'a').due);
+  assert.equal(tasks.find((t) => t.key === 'c').due, null); // finished stays out
+
+  run('est', '-A', '2h', '-s', 'idle');
+  assert.equal(Object.values(db().tasks).find((t) => t.key === 'a').estimate, 2 * 3_600_000);
+  assert.equal(Object.values(db().tasks).find((t) => t.key === 'b').estimate, null);
+
+  const list = run('due').out;
+  assert.match(list, /t1\s+a\s+.*2h 00m\s+on track/);
+  assert.match(list, /t2\s+b\s+.*no estimate/);
+
+  assert.equal(run('due', '-A', 'banana').code, 1); // bad input changes nothing
+  assert.ok(Object.values(db().tasks).find((t) => t.key === 'a').due);
+  assert.match(run('due', '-s', 'idle').err, /only works together with --all/);
+  assert.match(run('due', '--clear').err, /--all/);
+
+  run('due', '-A', '--clear');
+  assert.equal(Object.values(db().tasks).filter((t) => t.due).length, 0);
+});

@@ -3,6 +3,13 @@
 All notable changes to this project are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project uses [Semantic Versioning](https://semver.org/).
 
+## [1.11.0] - 2026-12-04
+
+### Added
+
+- `tmr due --all <when>` (`-A`) gives every unfinished task the same deadline, and `tmr estimate --all <time>` the same estimate. `-s` limits them to some statuses (`-s idle`, `-s running,paused`). With `--clear`, they clear it on all those tasks. Bad input changes nothing, and `tmr undo` reverts the whole change.
+- `tmr due` (or `tmr est`) with no task lists every unfinished task with a deadline or an estimate, earliest deadline first, with its forecast.
+
 ## [1.10.0] - 2026-12-04
 
 ### Added

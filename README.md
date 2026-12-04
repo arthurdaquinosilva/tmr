@@ -24,8 +24,8 @@ It has no dependencies and needs Node ≥ 22.
 From a release (pick any version on the [releases page](https://github.com/arthurdaquinosilva/tmr/releases)):
 
 ```sh
-gh release download v1.10.0 -R arthurdaquinosilva/tmr -p '*.tgz' -D /tmp
-npm install -g /tmp/tmr-1.10.0.tgz
+gh release download v1.11.0 -R arthurdaquinosilva/tmr -p '*.tgz' -D /tmp
+npm install -g /tmp/tmr-1.11.0.tgz
 ```
 
 From a clone (handy if you want to hack on it, since `git pull` updates the command):
@@ -104,6 +104,10 @@ tmr estimate api 6h            # est — how much work the task needs in total
 tmr new docs --due fri --estimate 4h   # both at once (also on tmr start)
 tmr due api                    # show the deadline and the forecast
 tmr due api --clear            # remove it (tmr est api --clear for the estimate)
+tmr due --all "fri 18:00"      # -A: same deadline on every unfinished task
+tmr est -A 2h -s idle          # same estimate on just the idle ones
+tmr due -A --clear             # clear every deadline (tmr undo reverts it)
+tmr due                        # list every deadline and estimate with its forecast
 ```
 
 A date without a time means the end of that day (23:59). Once any task has a deadline or an estimate, `tmr report` gets **Estimate**, **Due** and **Forecast** columns, and `tmr st` shows the forecast next to the task:

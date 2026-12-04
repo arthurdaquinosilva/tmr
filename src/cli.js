@@ -152,19 +152,27 @@ export const COMMANDS = [
   // Planning
   {
     group: 'Planning',
-    name: 'due', aliases: ['deadline'], args: '<task> [when...]',
-    summary: 'Show or set the deadline of a task (the report forecasts if you\'ll make it)',
-    options: { clear: { type: 'boolean', desc: 'Remove the deadline' } },
-    min: 1, run: cmd.due,
-    examples: ['tmr due api "05/12 18:00"', 'tmr due t3 fri 18:00', 'tmr due api tomorrow', 'tmr due api 3d', 'tmr due api --clear'],
+    name: 'due', aliases: ['deadline'], args: '[task] [when...]',
+    summary: 'Show or set the deadline of a task (-A = every unfinished task, no task = list them)',
+    options: {
+      clear: { type: 'boolean', desc: 'Remove the deadline' },
+      all: { type: 'boolean', short: 'A', desc: 'Every unfinished task (then give only <when>)' },
+      status: { type: 'string', short: 's', arg: '<list>', desc: 'With --all: only these statuses, e.g. running or idle' },
+    },
+    run: cmd.due,
+    examples: ['tmr due api "05/12 18:00"', 'tmr due t3 fri 18:00', 'tmr due api tomorrow', 'tmr due api 3d', 'tmr due api --clear', 'tmr due --all "fri 18:00"', 'tmr due -A tomorrow -s idle', 'tmr due'],
   },
   {
     group: 'Planning',
-    name: 'estimate', aliases: ['est'], args: '<task> [time]',
-    summary: 'Show or set how much work a task needs, e.g. 6h',
-    options: { clear: { type: 'boolean', desc: 'Remove the estimate' } },
-    min: 1, run: cmd.estimate,
-    examples: ['tmr estimate api 6h', 'tmr est t3 1h30m', 'tmr est api --clear'],
+    name: 'estimate', aliases: ['est'], args: '[task] [time]',
+    summary: 'Show or set how much work a task needs, e.g. 6h (-A = every unfinished task)',
+    options: {
+      clear: { type: 'boolean', desc: 'Remove the estimate' },
+      all: { type: 'boolean', short: 'A', desc: 'Every unfinished task (then give only <time>)' },
+      status: { type: 'string', short: 's', arg: '<list>', desc: 'With --all: only these statuses, e.g. running or idle' },
+    },
+    run: cmd.estimate,
+    examples: ['tmr estimate api 6h', 'tmr est t3 1h30m', 'tmr est api --clear', 'tmr est --all 2h', 'tmr est'],
   },
   // Editing
   {

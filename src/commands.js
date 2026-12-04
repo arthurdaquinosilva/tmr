@@ -873,9 +873,72 @@ export function rename(ctx) {
 
 // ───────────────────────── planning ─────────────────────────
 
-/** Show or set a task's deadline. */
+/** Tasks for due/estimate --all: every unfinished task, or the statuses in --status. */
+function planTargets(ctx, what) {
+  const { db, now, values } = ctx;
+  const statuses = parseStatuses(values.status) ?? [T.RUNNING, T.PAUSED, T.IDLE];
+  const targets = byStatus(db, now, ...statuses).sort((a, b) => a.id - b.id);
+  if (!targets.length) {
+    throw new T.TaskError(values.status ? `No ${statuses.join('/')} tasks` : `No unfinished tasks to give ${what}. To include finished ones: -s finished`);
+  }
+  return targets;
+}
+
+/** Set (or clear) the same deadline or estimate on many tasks, then show each forecast. */
+function setAll(ctx, { field, what, parse, show }) {
+  const { positionals, values } = ctx;
+  const text = positionals.join(' ').trim();
+  if (values.clear && text) throw new InputError(`Give ${what} or --clear, not both`);
+  if (!values.clear && !text) throw new InputError(`Missing ${what}. Use: tmr ${field === 'due' ? 'due --all <when>' : 'estimate --all <time>'}`);
+  const value = values.clear ? null : parse(text); // parse first: bad input changes nothing
+  const targets = planTargets(ctx, what);
+  for (const t of targets) t[field] = value;
+  ctx.dirty = true;
+  if (values.clear) ok(`${c.green('✔')} Cleared the ${field === 'due' ? 'deadline' : 'estimate'} of ${targets.length} task${targets.length === 1 ? '' : 's'}`);
+  else {
+    ok(`${c.green('✔')} ${targets.length} task${targets.length === 1 ? '' : 's'} ${show(value)}`);
+    const forecasts = plan(ctx);
+    const w = Math.min(32, Math.max(...targets.map((t) => width(t.key))));
+    for (const t of targets) ok(`  ${pad(c.dim(tid(t)), 4, 'right')}  ${pad(c.bold(truncate(t.key, w)), w)}  ${forecastText(forecasts.get(t))}`);
+    const behind = behindNote(forecasts);
+    if (behind) ok(`  ${c.red(behind)}`);
+  }
+  ok(c.dim(`${targets.length} task${targets.length === 1 ? '' : 's'} changed · tmr undo reverts all of them`));
+}
+
+/** Every unfinished task with a deadline or estimate, in the order the forecast works them. */
+function listPlan(ctx) {
+  const cfg = ctx.db.config;
+  const forecasts = plan(ctx);
+  const open = [...forecasts.entries()].filter(([t]) => !t.finishedAt);
+  if (!open.length) return void ok(c.dim('No deadlines or estimates yet. Set one: tmr due <task> "05/12 18:00"  (or tmr due --all <when>)'));
+  open.sort(([, a], [, b]) => (a.due ?? Infinity) - (b.due ?? Infinity));
+  const w = Math.min(32, Math.max(...open.map(([t]) => width(t.key))));
+  for (const [t, f] of open) {
+    const due = f.due != null ? stamp(f.due, cfg) : c.dim('no deadline');
+    const est = t.estimate ? short(t.estimate) : c.dim('—');
+    ok(`  ${pad(c.dim(tid(t)), 4, 'right')}  ${pad(c.bold(truncate(t.key, w)), w)}  ${pad(due, 11)}  ${pad(est, 7, 'right')}  ${forecastText(f)}`);
+  }
+  const notes = planNotes(forecasts, cfg);
+  if (notes.length) ok(`\n  ${notes.join(c.dim(' · '))}`);
+}
+
+/** Show or set a task's deadline (--all: every unfinished task; no task: list them). */
 export function due(ctx) {
   const { db, now, positionals, values } = ctx;
+  if (values.all) {
+    return setAll(ctx, {
+      field: 'due',
+      what: 'a deadline',
+      parse: (text) => new Date(parseDue(text, now, db.config.dateFormat)).toISOString(),
+      show: (v) => `due ${c.bold(stamp(new Date(v).getTime(), db.config))}`,
+    });
+  }
+  if (values.status) throw new InputError('--status only works together with --all');
+  if (!positionals.length) {
+    if (values.clear) throw new InputError('Say which task, or use --all to clear every deadline');
+    return listPlan(ctx);
+  }
   const [key, ...rest] = positionals;
   const task = requireTask(db, key);
   const text = rest.join(' ').trim();
@@ -904,9 +967,17 @@ export function due(ctx) {
   }
 }
 
-/** Show or set how much work a task needs. */
+/** Show or set how much work a task needs (--all: every unfinished task; no task: list them). */
 export function estimate(ctx) {
   const { db, positionals, values } = ctx;
+  if (values.all) {
+    return setAll(ctx, { field: 'estimate', what: 'an estimate', parse: parseEstimate, show: (v) => `estimated at ${c.bold(short(v))} each` });
+  }
+  if (values.status) throw new InputError('--status only works together with --all');
+  if (!positionals.length) {
+    if (values.clear) throw new InputError('Say which task, or use --all to clear every estimate');
+    return listPlan(ctx);
+  }
   const [key, time, ...extra] = positionals;
   const task = requireTask(db, key);
   if (extra.length) throw new InputError('Too many arguments. Use: tmr estimate <task> <time>, e.g. tmr estimate api 6h');
