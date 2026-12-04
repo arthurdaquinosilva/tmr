@@ -3,6 +3,19 @@
 All notable changes to this project are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project uses [Semantic Versioning](https://semver.org/).
 
+## [1.12.0] - 2026-12-04
+
+### Changed
+
+- The threshold is now the target of every task: the hours it should get. Deadline forecasts use the hours still missing to reach it, so you no longer need an estimate per task.
+- `tmr estimate` is now `tmr target` (`estimate` and `est` still work). It gives one task its own target instead of the threshold, and `--clear` goes back to the threshold. `--target` replaces `--estimate` on `new` and `start` (the old flag still works).
+- The report replaces the Estimate column with **Missing**: target minus time tracked, `✔ reached` once done, `9h 00m of 12h` for a task with its own target. It shows once any task has a target, and the footer says `target 8h per task`. Due and Forecast only show when a task has a deadline. The markdown export gets the same columns.
+- The `⚑` on durations marks reaching the task's own target when it has one, otherwise the threshold.
+
+### Added
+
+- JSON exports and `status --json` gain `targetSeconds` (and `missingSeconds` in status). CSV gains `target_seconds` and `missing_seconds` at the end.
+
 ## [1.11.0] - 2026-12-04
 
 ### Added

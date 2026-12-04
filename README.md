@@ -24,8 +24,8 @@ It has no dependencies and needs Node ≥ 22.
 From a release (pick any version on the [releases page](https://github.com/arthurdaquinosilva/tmr/releases)):
 
 ```sh
-gh release download v1.11.0 -R arthurdaquinosilva/tmr -p '*.tgz' -D /tmp
-npm install -g /tmp/tmr-1.11.0.tgz
+gh release download v1.12.0 -R arthurdaquinosilva/tmr -p '*.tgz' -D /tmp
+npm install -g /tmp/tmr-1.12.0.tgz
 ```
 
 From a clone (handy if you want to hack on it, since `git pull` updates the command):
@@ -94,34 +94,35 @@ tmr r --today -s running,paused -W
 tmr log api -w                 # one task's sessions, the open one counting up
 ```
 
-## Deadlines
+## Targets and deadlines
 
-Give a task a deadline and an estimate of the work it needs, and tmr tells you whether you'll make it.
+The threshold is the number of hours every task should get. Add a deadline, and tmr tells you whether you'll get those hours in before it.
 
 ```sh
+tmr config threshold 8h        # every task should get 8h
 tmr due api "05/12 18:00"      # also: 18:00, tomorrow, "fri 18:00", 2026-12-05, 3d (from now)
-tmr estimate api 6h            # est — how much work the task needs in total
-tmr new docs --due fri --estimate 4h   # both at once (also on tmr start)
+tmr target big 12h             # this task needs 12h instead (est still works as an alias)
+tmr target big --clear         # back to the threshold
+tmr new docs --due fri --target 4h     # both at once (also on tmr start)
 tmr due api                    # show the deadline and the forecast
-tmr due api --clear            # remove it (tmr est api --clear for the estimate)
+tmr due api --clear            # remove the deadline
 tmr due --all "fri 18:00"      # -A: same deadline on every unfinished task
-tmr est -A 2h -s idle          # same estimate on just the idle ones
+tmr target -A 4h -s idle       # same own target on just the idle ones
 tmr due -A --clear             # clear every deadline (tmr undo reverts it)
-tmr due                        # list every deadline and estimate with its forecast
+tmr due                        # list deadlines, missing hours and forecasts
 ```
 
-A date without a time means the end of that day (23:59). Once any task has a deadline or an estimate, `tmr report` gets **Estimate**, **Due** and **Forecast** columns, and `tmr st` shows the forecast next to the task:
+A date without a time means the end of that day (23:59). Once tasks have a target, `tmr report` gets a **Missing** column: the target minus the time tracked, `✔ reached` once it's done, and `9h 00m of 12h` for a task with its own target. Durations that reach the target get `⚑`. Tasks with a deadline add **Due** and **Forecast** columns, and `tmr st` shows the forecast next to the task:
 
 | Forecast | Meaning |
 | --- | --- |
-| `on track · 3h 20m spare` | it fits, with that much time to spare |
-| `⚑ 1h 40m short` | it won't fit: you need that much more time |
+| `on track · 3h 20m spare` | the missing hours fit, with that much time to spare |
+| `⚑ 1h 40m short` | they won't fit: you need that much more time |
 | `⚑ overdue 2h 05m` | the deadline passed and the task isn't finished |
-| `5h 10m left · no estimate` | a countdown; add an estimate to get a forecast |
-| `2h 00m to go · no deadline` | what's left of the estimate |
+| `5h 10m left · no target` | a countdown; set a threshold or a target to get a forecast |
 | `done on time` / `done 1h late` | finished tasks, compared with their deadline |
 
-The forecast assumes you work on one task at a time, earliest deadline first, starting now. The work a task still needs is its estimate minus the time already tracked. So three tasks due tomorrow that each fit on their own can still be `⚑ short` together. The report footer counts the deadlines at risk.
+The forecast assumes you work on one task at a time, earliest deadline first, starting now, and each task needs its missing hours. So three tasks due tomorrow that each fit on their own can still be `⚑ short` together. The report footer counts the deadlines at risk.
 
 By default every hour until the deadline counts, nights included. To count only your working hours, set them: `tmr config workHours 09:00-18:00`.
 
@@ -147,7 +148,7 @@ tmr config dateFormat iso      # dd/mm (default) | mm/dd | iso
 tmr config rate 50             # default hourly rate in reports
 tmr config currency R$
 tmr config round 15m           # round each task up in reports
-tmr config threshold 8h        # durations at or above 8h get red + ⚑ ("" = off)
+tmr config threshold 8h        # hours each task should get: Missing column, forecasts, ⚑ once reached ("" = off)
 tmr config workHours 09:00-18:00   # deadline forecasts count only these hours ("" = all day)
 tmr config round --unset       # back to the default
 ```

@@ -11,7 +11,8 @@ const pkg = JSON.parse(readFileSync(new URL('../package.json', import.meta.url),
 
 const PLAN_OPTIONS = {
   due: { type: 'string', arg: '<when>', desc: 'Deadline: 18:00, tomorrow, "fri 18:00", "05/12 18:00", 3d (from now)' },
-  estimate: { type: 'string', arg: '<dur>', desc: 'How much work it needs, e.g. 6h' },
+  target: { type: 'string', arg: '<dur>', desc: 'Hours this task should get, if not the threshold, e.g. 12h' },
+  estimate: { type: 'string', arg: '<dur>', desc: 'Same as --target (older name)' },
 };
 
 const AT = { type: 'string', short: 'a', arg: '<time>', desc: 'When it happened: 10:30, 15m (= 15 min ago), "2026-11-21 10:30"' };
@@ -55,7 +56,7 @@ export const COMMANDS = [
       ...PLAN_OPTIONS,
     },
     run: cmd.start,
-    examples: ['tmr start "Database Task" "index tuning"', 'tmr s api --at 9:15', 'tmr s api -x', 'tmr start --all', 'tmr s api --due "fri 18:00" --estimate 6h'],
+    examples: ['tmr start "Database Task" "index tuning"', 'tmr s api --at 9:15', 'tmr s api -x', 'tmr start --all', 'tmr s api --due "fri 18:00" --target 12h'],
   },
   {
     group: 'Tracking',
@@ -63,7 +64,7 @@ export const COMMANDS = [
     summary: 'Create a task without starting it (it stays idle)',
     options: PLAN_OPTIONS,
     min: 1, run: cmd.create,
-    examples: ['tmr new "Database Task" "index tuning"', 'tmr n api && tmr start api', 'tmr n api --due "05/12 18:00" --estimate 6h'],
+    examples: ['tmr new "Database Task" "index tuning"', 'tmr n api && tmr start api', 'tmr n api --due "05/12 18:00" --target 12h'],
   },
   {
     group: 'Tracking',
@@ -164,15 +165,15 @@ export const COMMANDS = [
   },
   {
     group: 'Planning',
-    name: 'estimate', aliases: ['est'], args: '[task] [time]',
-    summary: 'Show or set how much work a task needs, e.g. 6h (-A = every unfinished task)',
+    name: 'target', aliases: ['estimate', 'est'], args: '[task] [time]',
+    summary: 'Give a task its own target instead of the threshold, e.g. 12h (-A = every unfinished task)',
     options: {
-      clear: { type: 'boolean', desc: 'Remove the estimate' },
+      clear: { type: 'boolean', desc: 'Go back to the threshold' },
       all: { type: 'boolean', short: 'A', desc: 'Every unfinished task (then give only <time>)' },
       status: { type: 'string', short: 's', arg: '<list>', desc: 'With --all: only these statuses, e.g. running or idle' },
     },
     run: cmd.estimate,
-    examples: ['tmr estimate api 6h', 'tmr est t3 1h30m', 'tmr est api --clear', 'tmr est --all 2h', 'tmr est'],
+    examples: ['tmr config threshold 8h   # the target of every task', 'tmr target api 12h', 'tmr target t3', 'tmr target api --clear', 'tmr target'],
   },
   // Editing
   {

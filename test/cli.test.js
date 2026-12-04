@@ -445,7 +445,9 @@ test('threshold highlights durations at or above it, on the number shown', () =>
   assert.match(run('config', 'threshold', '1h').out, /threshold = "1h"/);
   const report = run('report').out;
   assert.match(report, /long[^\n]*0\ds ⚑/);
-  assert.match(report, /short[^\n]*0\ds ║/); // under the threshold: no marker
+  assert.match(report, /short[^\n]*0\ds │/); // under the threshold: no marker
+  assert.doesNotMatch(report, /short[^\n]*⚑/);
+  assert.match(report, /long[^\n]*⚑ │\s+✔ reached/); // Missing column
   assert.match(run().out, /long[^\n]*⚑/); // status view
   assert.match(run('log', 'long').out, /Total 02h 00m 0\ds ⚑/);
   const json = JSON.parse(run('st', '--json').out);
@@ -503,9 +505,9 @@ test('log and exports show when a task first started and was last paused', () =>
   assert.equal(json.find((t) => t.key === 'idle-one').firstStart, null);
 
   const csv = run('export', '-f', 'csv').out.trim().split('\n');
-  assert.equal(csv[0], 'task,status,description,first_activity,last_activity,seconds,duration,id,first_start,last_pause,due,estimate_seconds,forecast');
+  assert.equal(csv[0], 'task,status,description,first_activity,last_activity,seconds,duration,id,first_start,last_pause,due,estimate_seconds,forecast,target_seconds,missing_seconds');
   const apiLine = csv.find((l) => l.startsWith('api,'));
-  assert.ok(apiLine.endsWith(`,t2,${api.sessions[0].start},${api.sessions[0].end},,,`));
+  assert.ok(apiLine.endsWith(`,t2,${api.sessions[0].start},${api.sessions[0].end},,,,,`));
 });
 
 test('markdown export has ids, the threshold flag, and optional rate/round', () => {
@@ -515,10 +517,10 @@ test('markdown export has ids, the threshold flag, and optional rate/round', () 
   run('config', 'threshold', '1h');
 
   const md = run('export', '-f', 'md').out;
-  assert.match(md, /^\| ID \| Status \| Task \| Description \| First start \| Last pause \| Duration \|$/m);
-  assert.match(md, /^\| t1 \| running \| long \|.*\| 02h 00m 0\ds ⚑ \|$/m);
-  assert.match(md, /^\| t2 \| idle \| short \|.*\| 00h 10m 00s \|$/m);
-  assert.match(md, /_⚑ = at or above 1h_/);
+  assert.match(md, /^\| ID \| Status \| Task \| Description \| First start \| Last pause \| Duration \| Missing \|$/m);
+  assert.match(md, /^\| t1 \| running \| long \|.*\| 02h 00m 0\ds ⚑ \| ✔ reached \|$/m);
+  assert.match(md, /^\| t2 \| idle \| short \|.*\| 00h 10m 00s \| 50m 00s \|$/m);
+  assert.match(md, /_target 1h per task, ⚑ = reached_/);
 
   const billed = run('export', '-f', 'md', '-s', 'idle', '--rate', '60', '--round', '15m').out;
   assert.match(billed, /\| Duration \| Amount \|/);
@@ -567,14 +569,14 @@ test('report draws a line between unfinished and finished tasks', () => {
   assert.equal(separators(run('report', '-s', 'running').out), 1); // nothing finished shown: no line
 });
 
-test('deadlines and estimates forecast whether tasks fit, earliest deadline first', () => {
+test('deadlines and targets forecast whether tasks fit, earliest deadline first', () => {
   const { run, db } = setup();
   const later = (h) => new Date(Date.now() + h * 3_600_000);
   const at = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
 
-  assert.match(run('new', 'api', '--due', at(later(5)), '--estimate', '3h').out, /Forecast: on track · 1h 5\dm spare/);
+  assert.match(run('new', 'api', '--due', at(later(5)), '--target', '3h').out, /Forecast: on track · 1h 5\dm spare/);
   // 3h of api comes first, so docs (4h, due in 6h) is short by about 1h.
-  assert.match(run('new', 'docs', '--due', at(later(6)), '--estimate', '4h').out, /⚑ (59m|1h 00m) short/);
+  assert.match(run('new', 'docs', '--due', at(later(6)), '--estimate', '4h') /* older flag name still works */.out, /⚑ (59m|1h 00m) short/);
   const t = Object.values(db().tasks).find((x) => x.key === 'docs');
   assert.equal(t.estimate, 4 * 3_600_000);
   assert.ok(t.due);
@@ -583,23 +585,23 @@ test('deadlines and estimates forecast whether tasks fit, earliest deadline firs
   assert.match(run('due', 'docs').out, /on track/);
 
   run('new', 'bug');
-  assert.match(run('due', 'bug', '2h').out, /due .* \(in (1h 59m|2h 00m)\)[\s\S]*no estimate[\s\S]*tmr estimate t3/);
+  assert.match(run('due', 'bug', '2h').out, /due .* \(in (1h 59m|2h 00m)\)[\s\S]*no target[\s\S]*tmr target t3/);
   run('start', 'late');
   run('due', 'late', at(new Date(Date.now() - 3_600_000)));
-  run('estimate', 'late', '30m');
+  run('target', 'late', '30m');
 
   const r = run('report').out;
-  assert.match(r, /Estimate │\s+Due\s+│ Forecast/);
-  assert.match(r, /late\s+│.*│\s+30m 00s │ .* │ ⚑ overdue (59m|1h 00m)/);
+  assert.match(r, /Missing │\s+Due\s+│ Forecast/);
+  assert.match(r, /late\s+│.*│\s+(29m 5\ds|30m 00s) of 30m │ .* │ ⚑ overdue (59m|1h 00m)/);
   assert.match(r, /⚑ \d deadlines? at risk/);
   assert.match(run().out, /due .* · ⚑ overdue/); // status
-  assert.match(run('log', 'api').out, /estimate 3h 00m \(1h 30m to go\) · on track/);
+  assert.match(run('log', 'api').out, /target 3h 00m · 1h 30m missing · on track/);
 
   const json = JSON.parse(run('export').out);
   assert.equal(json.find((x) => x.key === 'late').forecast, 'overdue');
   assert.equal(json.find((x) => x.key === 'api').estimateSeconds, 3 * 3600);
   assert.equal(JSON.parse(run('st', '--json').out).tasks[0].forecast, 'overdue');
-  assert.match(run('export', '-f', 'md').out, /\| Estimate \| Due \| Forecast \|/);
+  assert.match(run('export', '-f', 'md').out, /\| Missing \| Due \| Forecast \|/);
 
   run('due', 'late', '--clear');
   run('est', 'late', '--clear');
@@ -617,15 +619,15 @@ test('workHours limits the time a forecast counts', () => {
   run('config', 'workHours', '9:00-18:00');
   assert.match(run('config', 'workHours').out, /09:00-18:00/);
   assert.equal(run('config', 'workHours', '18:00-9:00').code, 1);
-  run('new', 'api', '--due', '3d', '--estimate', '30h'); // 72h away, but at most 27 working hours
+  run('new', 'api', '--due', '3d', '--target', '30h'); // 72h away, but at most 27 working hours
   assert.match(run('report').out, /⚑ .* short[\s\S]*forecast counts 09:00-18:00 each day/);
   run('config', 'workHours', '--unset');
   assert.match(run('report').out, /on track/);
 });
 
-test('due / estimate --all set every unfinished task; no task lists them', () => {
+test('due / target --all set every unfinished task; no task lists them', () => {
   const { run, db } = setup();
-  assert.match(run('due').out, /No deadlines or estimates yet/);
+  assert.match(run('due').out, /No deadlines or targets yet/);
   run('new', 'a');
   run('start', 'b');
   run('start', 'c');
@@ -633,19 +635,19 @@ test('due / estimate --all set every unfinished task; no task lists them', () =>
 
   const out = run('due', '--all', 'tomorrow 18:00').out;
   assert.match(out, /2 tasks due /);
-  assert.match(out, /t1\s+a\s+.*left · no estimate/);
+  assert.match(out, /t1\s+a\s+.*left · no target/);
   assert.match(out, /tmr undo reverts all of them/);
   const tasks = Object.values(db().tasks);
   assert.ok(tasks.find((t) => t.key === 'a').due);
   assert.equal(tasks.find((t) => t.key === 'c').due, null); // finished stays out
 
-  run('est', '-A', '2h', '-s', 'idle');
+  run('target', '-A', '2h', '-s', 'idle');
   assert.equal(Object.values(db().tasks).find((t) => t.key === 'a').estimate, 2 * 3_600_000);
   assert.equal(Object.values(db().tasks).find((t) => t.key === 'b').estimate, null);
 
   const list = run('due').out;
-  assert.match(list, /t1\s+a\s+.*2h 00m\s+on track/);
-  assert.match(list, /t2\s+b\s+.*no estimate/);
+  assert.match(list, /t1\s+a\s+.*2h 00m missing\s+on track/);
+  assert.match(list, /t2\s+b\s+.*no target/);
 
   assert.equal(run('due', '-A', 'banana').code, 1); // bad input changes nothing
   assert.ok(Object.values(db().tasks).find((t) => t.key === 'a').due);
@@ -654,4 +656,31 @@ test('due / estimate --all set every unfinished task; no task lists them', () =>
 
   run('due', '-A', '--clear');
   assert.equal(Object.values(db().tasks).filter((t) => t.due).length, 0);
+});
+
+test('the threshold is the target of every task; target overrides it for one', () => {
+  const { run, db } = setup();
+  run('config', 'threshold', '8h');
+  run('add', 'api', '5h');
+  run('new', 'big', '--due', '20h');
+  run('add', 'big', '3h');
+  run('add', 'done', '9h');
+
+  let r = run('report').out;
+  assert.match(r, /api\s+│.*│\s+05h 00m 00s │\s+3h 00m │/); // 8h - 5h
+  assert.match(r, /done\s+│.*│ 09h 00m 00s ⚑ │\s+✔ reached │/);
+  assert.match(r, /big\s+│.*│\s+5h 00m │ .* │ on track · \d+h \d\dm spare/); // the forecast uses the 5h missing
+  assert.match(r, /target 8h per task/);
+
+  assert.match(run('target', 'big', '12h').out, /own target 12h 00m · tracked 3h 00m · missing 9h 00m of 12h/);
+  assert.equal(Object.values(db().tasks).find((t) => t.key === 'big').estimate, 12 * 3_600_000);
+  r = run('report').out;
+  assert.match(r, /big\s+│.*│\s+03h 00m 00s │ 9h 00m of 12h │/);
+  assert.match(run('target', 'api').out, /uses the threshold \(8h\)/);
+  assert.match(run('target', 'big', '--clear').out, /uses the threshold \(8h\) again/);
+
+  run('config', 'threshold', '--unset');
+  r = run('report').out;
+  assert.doesNotMatch(r, /Missing/); // no target anywhere: no column
+  assert.match(r, /Forecast/); // big still has a deadline
 });

@@ -27,21 +27,23 @@ import { SEPARATOR, c, ok, pad, statusBadge, statusIcon, table, truncate, warn, 
 
 const dur = (ms) => formatDuration(ms);
 
-/** The threshold setting in ms (0 = off). */
+/** The threshold setting in ms (0 = off): the hours every task should get. */
 const thresholdMs = (cfg) => (cfg.threshold ? parseDuration(cfg.threshold) : 0);
-const isOver = (ms, cfg) => {
-  const limit = thresholdMs(cfg);
+/** The hours this task should get: its own target, else the threshold (null = none). */
+const targetMs = (task, cfg) => task?.estimate ?? (thresholdMs(cfg) || null);
+const isOver = (ms, cfg, task = null) => {
+  const limit = targetMs(task, cfg);
   return limit > 0 && ms >= limit;
 };
 
 /**
- * A duration as shown in a view: flagged with ⚑ when it reaches the threshold
+ * A duration as shown in a view: flagged with ⚑ when it reaches the task's target
  * (and red when color is on, so the flag also survives copy/paste), otherwise
  * green while running.
  */
-function durShown(ms, cfg, { running = false } = {}) {
+function durShown(ms, cfg, { running = false, task = null } = {}) {
   const text = dur(ms);
-  if (isOver(ms, cfg)) return c.red(`${text} ⚑`);
+  if (isOver(ms, cfg, task)) return c.red(`${text} ⚑`);
   return running ? c.green(text) : text;
 }
 const short = (ms) => formatDuration(ms, { compact: true });
@@ -187,19 +189,29 @@ function money(amount, cfg) {
 /** Deadline forecast for every task (see T.forecast), counting only work hours if set. */
 function plan(ctx) {
   const { db, now } = ctx;
-  return T.forecast(Object.values(db.tasks), now, (a, b) => workTime(a, b, db.config.workHours));
+  return T.forecast(Object.values(db.tasks), now, (a, b) => workTime(a, b, db.config.workHours), (t) => targetMs(t, db.config));
 }
 
-const hasPlan = (t) => Boolean(t.due || t.estimate);
+const hasPlan = (t, cfg) => Boolean(t.due || targetMs(t, cfg));
+
+/** What is still missing to reach the task's target: "2h 50m", "✔ reached", or — without a target. */
+function missingText(task, ctx, { plain = false } = {}) {
+  const goal = targetMs(task, ctx.db.config);
+  if (!goal) return plain ? '—' : c.dim('—');
+  const left = goal - T.totalMs(task, ctx.now);
+  const own = task.estimate && task.estimate !== thresholdMs(ctx.db.config) ? ` of ${formatSpan(goal).replace(/ 00[hm]$/, '')}` : '';
+  if (left <= 0) return plain ? `✔ reached${own}` : c.green('✔ reached') + c.dim(own);
+  return plain ? `${short(left)}${own}` : short(left) + c.dim(own);
+}
 
 /** "on track · 3h 20m spare", "⚑ 2h 05m short", "⚑ overdue 1h 10m", "done on time"… */
 function forecastText(f, { plain = false } = {}) {
   const paint = (fn, s) => (plain ? s : fn(s));
   switch (f.state) {
     case 'on-track':
-      return paint(c.green, `on track · ${formatSpan(f.slack)} spare`) + (f.over ? paint(c.yellow, ' · over estimate') : '');
+      return paint(c.green, `on track · ${formatSpan(f.slack)} spare`);
     case 'open':
-      return `${formatSpan(f.left)} left ${paint(c.dim, '· no estimate')}`;
+      return `${formatSpan(f.left)} left ${paint(c.dim, '· no target')}`;
     case 'at-risk':
       return paint(c.red, `⚑ ${formatSpan(-f.slack)} short`);
     case 'overdue':
@@ -209,9 +221,9 @@ function forecastText(f, { plain = false } = {}) {
     case 'late':
       return paint(c.yellow, `done ${formatSpan(f.late)} late`);
     case 'no-due':
-      return f.over ? paint(c.yellow, `${formatSpan(f.over)} over estimate`) : `${short(f.remaining)} to go ${paint(c.dim, '· no deadline')}`;
+      return f.remaining ? `${short(f.remaining)} missing` : paint(c.green, '✔ target reached');
     case 'done':
-      return f.over ? `done · ${formatSpan(f.over)} over estimate` : 'done within estimate';
+      return '';
     default:
       return '';
   }
@@ -232,18 +244,26 @@ function planNotes(forecasts, cfg) {
 function applyPlanOptions(ctx, task) {
   const { values, now, db } = ctx;
   if (values.due) task.due = new Date(parseDue(values.due, now, db.config.dateFormat)).toISOString();
-  if (values.estimate) task.estimate = parseEstimate(values.estimate);
+  const goal = values.target ?? values.estimate;
+  if (goal) task.estimate = parseEstimate(goal);
 }
 
 function parseEstimate(text) {
   const est = parseDuration(text);
-  if (est <= 0) throw new InputError('The estimate must be greater than zero');
+  if (est <= 0) throw new InputError('The target must be greater than zero');
   return est;
 }
 
 function planLine(ctx, task) {
   const f = plan(ctx).get(task);
-  return f ? `  ${c.dim('Forecast:')} ${forecastText(f)}` : '';
+  const text = f && forecastText(f);
+  return text ? `  ${c.dim('Forecast:')} ${text}` : '';
+}
+
+/** Print the forecast line when there is one. */
+function showPlan(ctx, task) {
+  const line = planLine(ctx, task);
+  if (line) ok(line);
 }
 
 // ───────────────────────── tracking ─────────────────────────
@@ -273,7 +293,7 @@ export function start(ctx, opts) {
 function startAll(ctx) {
   const { db, now, positionals, values } = ctx;
   if (positionals.length) throw new InputError('Give a task or --all, not both');
-  if (values.due || values.estimate) throw new InputError('--due and --estimate set one task: tmr start <task> --due <when>');
+  if (values.due || values.target || values.estimate) throw new InputError('--due and --target set one task: tmr start <task> --due <when>');
   if (values.exclusive) throw new InputError('--all and --exclusive conflict: only one task can run with --exclusive');
   const targets = byStatus(db, now, T.PAUSED, T.IDLE).sort((a, b) => a.key.localeCompare(b.key));
   if (!targets.length) throw new T.TaskError('Nothing to start: every task is already running or finished');
@@ -297,7 +317,7 @@ function startOne(ctx, { exclusive = false } = {}) {
     if (exclusive || values.exclusive) pauseOthers(ctx, task, at);
     if (description) task.description = description;
     applyPlanOptions(ctx, task);
-    ctx.dirty = Boolean(description || values.due || values.estimate) || ctx.dirty;
+    ctx.dirty = Boolean(description || values.due || values.target || values.estimate) || ctx.dirty;
     ok(`${statusIcon(T.RUNNING)} ${name(task)} is already running ${c.dim(`· session ${short(T.sessionMs(T.openSession(task), now))} · total ${short(T.totalMs(task, now))}`)}`);
     return;
   }
@@ -315,7 +335,7 @@ function startOne(ctx, { exclusive = false } = {}) {
   const verb = created || before === T.IDLE ? 'Started ' : before === T.FINISHED ? 'Reopened' : 'Resumed ';
   const extra = created || before === T.IDLE ? '' : c.dim(` · total so far ${short(T.totalMs(task, now))}`);
   ok(`${statusIcon(T.RUNNING)} ${c.green(verb)} ${name(task)}${atSuffix(ctx, at)}${extra}`);
-  if (values.due || values.estimate) ok(planLine(ctx, task));
+  if (values.due || values.target || values.estimate) showPlan(ctx, task);
   ctx.dirty = true;
 }
 
@@ -333,7 +353,7 @@ export function create(ctx) {
   applyPlanOptions(ctx, task); // before adding, so a bad --due leaves nothing behind
   addTask(db, task);
   ok(`${statusIcon(T.IDLE)} ${c.green('Created ')} ${name(task)}${description ? c.dim(` · ${truncate(description, 40)}`) : ''} ${c.dim(`· start it with: tmr start "${key}"`)}`);
-  if (hasPlan(task)) ok(planLine(ctx, task));
+  if (task.due || task.estimate) showPlan(ctx, task);
   ctx.dirty = true;
 }
 
@@ -458,8 +478,9 @@ function renderStatus(ctx) {
       }
       const desc = t.description ? '  ' + c.dim(truncate(t.description, 40)) : '';
       const f = forecasts.get(t);
-      const due = f ? `  ${c.dim(f.due != null ? `due ${stamp(f.due, ctx.db.config)} ·` : '')}${f.due != null ? ' ' : ''}${forecastText(f)}` : '';
-      lines.push(`  ${pad(c.dim(tid(t)), idW, 'right')}  ${pad(statusBadge(st), 10)}  ${pad(c.bold(truncate(t.key, nameW)), nameW)}  ${pad(detail, 24)}  ${durShown(T.totalMs(t, now), ctx.db.config)}${due}${desc}`);
+      const ftext = f ? forecastText(f) : '';
+      const due = ftext ? `  ${f.due != null ? c.dim(`due ${stamp(f.due, ctx.db.config)} · `) : ''}${ftext}` : '';
+      lines.push(`  ${pad(c.dim(tid(t)), idW, 'right')}  ${pad(statusBadge(st), 10)}  ${pad(c.bold(truncate(t.key, nameW)), nameW)}  ${pad(detail, 24)}  ${durShown(T.totalMs(t, now), ctx.db.config, { task: t })}${due}${desc}`);
     }
   }
   const today = todayStats(ctx);
@@ -495,10 +516,12 @@ function statusJson(ctx) {
         since: s ? s.start : null,
         sessionSeconds: s ? secs(T.sessionMs(s, now)) : null,
         totalSeconds: secs(T.totalMs(t, now)),
-        overThreshold: isOver(T.totalMs(t, now), ctx.db.config),
+        overThreshold: isOver(T.totalMs(t, now), ctx.db.config, t),
         lastActivity: new Date(T.lastActivity(t, now)).toISOString(),
         due: t.due ?? null,
         estimateSeconds: t.estimate ? secs(t.estimate) : null,
+        targetSeconds: f?.target != null ? secs(f.target) : null,
+        missingSeconds: f?.remaining != null ? secs(f.remaining) : null,
         forecast: f?.state ?? null,
         slackSeconds: f?.slack != null ? secs(f.slack) : null,
       };
@@ -604,15 +627,17 @@ function renderReport(ctx) {
   ];
   if (rate) columns.push({ header: 'Amount', align: 'right' });
   const forecasts = plan(ctx);
-  const planned = tasks.some(hasPlan);
-  if (planned) columns.push({ header: 'Estimate', align: 'right' }, { header: 'Due', align: 'center' }, { header: 'Forecast' });
+  const targeted = tasks.some((t) => targetMs(t, cfg));
+  const dated = tasks.some((t) => t.due);
+  if (targeted) columns.push({ header: 'Missing', align: 'right' });
+  if (dated) columns.push({ header: 'Due', align: 'center' }, { header: 'Forecast' });
 
   let total = 0;
   const rows = tasks.map((t) => {
     const ms = roundUp(T.totalMs(t, now, range), round);
     total += ms;
     const st = T.statusOf(t);
-    const time = durShown(ms, cfg, { running: st === T.RUNNING });
+    const time = durShown(ms, cfg, { running: st === T.RUNNING, task: t });
     const row = [
       c.dim(tid(t)),
       statusBadge(st),
@@ -623,9 +648,10 @@ function renderReport(ctx) {
       time,
     ];
     if (rate) row.push(money((ms / 3_600_000) * rate, cfg));
-    if (planned) {
+    if (targeted) row.push(missingText(t, ctx));
+    if (dated) {
       const f = forecasts.get(t);
-      row.push(t.estimate ? short(t.estimate) : c.dim('—'), stamp(t.due ? new Date(t.due).getTime() : null, cfg), f ? forecastText(f) : c.dim('—'));
+      row.push(stamp(t.due ? new Date(t.due).getTime() : null, cfg), t.due && f ? forecastText(f) : c.dim('—'));
     }
     return row;
   });
@@ -643,7 +669,8 @@ function renderReport(ctx) {
     filters.length && `${c.dim('Filter:')} ${filters.join(c.dim(' · '))}`,
     round && c.dim(`each task rounded up to ${short(round)}`),
     rate && c.dim(`${money(rate, cfg)}/h`),
-    ...(planned ? planNotes(forecasts, cfg) : []),
+    targeted && cfg.threshold && c.dim(`target ${cfg.threshold} per task`),
+    ...(dated ? planNotes(forecasts, cfg) : []),
   ].filter(Boolean);
   if (notes.length) footer.push([notes.join(c.dim(' · ')), '']);
 
@@ -675,13 +702,15 @@ function renderLog(ctx) {
     task.finishedAt && `finished ${formatDate(task.finishedAt, cfg.dateFormat)} ${formatTime(new Date(task.finishedAt).getTime())}`,
   ].filter(Boolean);
   lines.push(c.dim(meta.join(' · ')));
-  if (hasPlan(task)) {
+  if (hasPlan(task, cfg)) {
     const f = plan(ctx).get(task);
     const parts = [
       task.due && `due ${when(new Date(task.due).getTime())}`,
-      task.estimate && `estimate ${short(task.estimate)}${f.remaining ? ` (${short(f.remaining)} to go)` : ''}`,
+      f.target && `target ${short(f.target)}${task.estimate ? '' : ' (threshold)'}`,
+      f.target && (f.remaining ? `${short(f.remaining)} missing` : 'target reached'),
     ].filter(Boolean);
-    lines.push(`${c.dim(parts.join(' · '))} ${c.dim('·')} ${forecastText(f)}`);
+    const ftext = task.due ? forecastText(f) : '';
+    lines.push(c.dim(parts.join(' · ')) + (ftext ? ` ${c.dim('·')} ${ftext}` : ''));
   }
   lines.push('');
 
@@ -726,7 +755,7 @@ function renderLog(ctx) {
   else rows.forEach((r) => r.pop());
 
   const total = T.totalMs(task, now);
-  const totalText = isOver(total, cfg) ? durShown(total, cfg) : c.bold(dur(total));
+  const totalText = isOver(total, cfg, task) ? durShown(total, cfg, { task }) : c.bold(dur(total));
   lines.push(table({ columns, rows, footer: [['', `${c.dim('Total')} ${totalText}`]] }));
   return lines.join('\n');
 }
@@ -749,9 +778,10 @@ function exportRows(tasks, ctx, range, { rate, round }) {
       lastPause: isoOrNull(T.lastPause(t)),
       seconds: Math.floor(ms / 1000),
       duration: dur(ms),
-      overThreshold: isOver(ms, ctx.db.config),
+      overThreshold: isOver(ms, ctx.db.config, t),
       due: t.due ?? null,
       estimateSeconds: secs(t.estimate ?? null),
+      targetSeconds: secs(f?.target ?? null),
       remainingSeconds: secs(f?.remaining ?? null),
       forecast: f?.state ?? null,
       slackSeconds: secs(f?.slack ?? null),
@@ -774,12 +804,12 @@ export function exportTasks(ctx) {
   } else if (format === 'csv') {
     const esc = (v) => (/[",\n]/.test(String(v)) ? `"${String(v).replace(/"/g, '""')}"` : String(v));
     // New columns go at the end so scripts reading the old ones by position keep working.
-    const head = ['task', 'status', 'description', 'first_activity', 'last_activity', 'seconds', 'duration', 'id', 'first_start', 'last_pause', 'due', 'estimate_seconds', 'forecast'];
+    const head = ['task', 'status', 'description', 'first_activity', 'last_activity', 'seconds', 'duration', 'id', 'first_start', 'last_pause', 'due', 'estimate_seconds', 'forecast', 'target_seconds', 'missing_seconds'];
     if (bill.rate) head.push('amount');
     text = [
       head.join(','),
       ...rows.map((r) =>
-        [r.key, r.status, r.description, r.firstActivity, r.lastActivity, r.seconds, r.duration, r.id, r.firstStart ?? '', r.lastPause ?? '', r.due ?? '', r.estimateSeconds ?? '', r.forecast ?? '', ...(bill.rate ? [r.amount.toFixed(2)] : [])]
+        [r.key, r.status, r.description, r.firstActivity, r.lastActivity, r.seconds, r.duration, r.id, r.firstStart ?? '', r.lastPause ?? '', r.due ?? '', r.estimateSeconds ?? '', r.forecast ?? '', r.targetSeconds ?? '', r.remainingSeconds ?? '', ...(bill.rate ? [r.amount.toFixed(2)] : [])]
           .map(esc)
           .join(','),
       ),
@@ -791,19 +821,22 @@ export function exportTasks(ctx) {
     const head = ['ID', 'Status', 'Task', 'Description', 'First start', 'Last pause', 'Duration'];
     const align = ['---:', '---', '---', '---', ':---:', ':---:', '---:'];
     if (bill.rate) head.push('Amount'), align.push('---:');
-    const planned = tasks.some(hasPlan);
-    const forecasts = planned ? plan(ctx) : new Map();
-    if (planned) head.push('Estimate', 'Due', 'Forecast'), align.push('---:', ':---:', '---');
+    const targeted = tasks.some((t) => targetMs(t, cfg));
+    const dated = tasks.some((t) => t.due);
+    const forecasts = dated ? plan(ctx) : new Map();
+    if (targeted) head.push('Missing'), align.push('---:');
+    if (dated) head.push('Due', 'Forecast'), align.push(':---:', '---');
     const line = (cells) => `| ${cells.join(' | ')} |`;
     const totalRow = ['', '', '', '', '', '**Total**', `**${dur(total)}**`];
     if (bill.rate) totalRow.push(`**${money((total / 3_600_000) * bill.rate, cfg)}**`);
-    if (planned) totalRow.push('', '', '');
+    if (targeted) totalRow.push('');
+    if (dated) totalRow.push('', '');
     const notes = [
       bill.round && `each task rounded up to ${short(bill.round)}`,
       bill.rate && `${money(bill.rate, cfg)}/h`,
-      cfg.threshold && `⚑ = at or above ${cfg.threshold}`,
-      planned && behindNote(forecasts),
-      planned && cfg.workHours && `forecast counts ${cfg.workHours} each day`,
+      cfg.threshold && `target ${cfg.threshold} per task, ⚑ = reached`,
+      dated && behindNote(forecasts),
+      dated && cfg.workHours && `forecast counts ${cfg.workHours} each day`,
     ].filter(Boolean);
     text = [
       line(head),
@@ -819,9 +852,10 @@ export function exportTasks(ctx) {
           r.overThreshold ? `${r.duration} ⚑` : r.duration,
         ];
         if (bill.rate) cells.push(money(r.amount, cfg));
-        if (planned) {
+        if (targeted) cells.push(missingText(tasks[i], ctx, { plain: true }));
+        if (dated) {
           const f = forecasts.get(tasks[i]);
-          cells.push(r.estimateSeconds != null ? short(r.estimateSeconds * 1000) : '—', stamp(r.due ? new Date(r.due).getTime() : null, cfg, { plain: true }), f ? forecastText(f, { plain: true }) : '—');
+          cells.push(stamp(r.due ? new Date(r.due).getTime() : null, cfg, { plain: true }), r.due && f ? forecastText(f, { plain: true }) : '—');
         }
         return line(cells);
       }),
@@ -873,7 +907,7 @@ export function rename(ctx) {
 
 // ───────────────────────── planning ─────────────────────────
 
-/** Tasks for due/estimate --all: every unfinished task, or the statuses in --status. */
+/** Tasks for due/target --all: every unfinished task, or the statuses in --status. */
 function planTargets(ctx, what) {
   const { db, now, values } = ctx;
   const statuses = parseStatuses(values.status) ?? [T.RUNNING, T.PAUSED, T.IDLE];
@@ -884,40 +918,43 @@ function planTargets(ctx, what) {
   return targets;
 }
 
-/** Set (or clear) the same deadline or estimate on many tasks, then show each forecast. */
+/** Set (or clear) the same deadline or target on many tasks, then show each forecast. */
 function setAll(ctx, { field, what, parse, show }) {
   const { positionals, values } = ctx;
   const text = positionals.join(' ').trim();
   if (values.clear && text) throw new InputError(`Give ${what} or --clear, not both`);
-  if (!values.clear && !text) throw new InputError(`Missing ${what}. Use: tmr ${field === 'due' ? 'due --all <when>' : 'estimate --all <time>'}`);
+  if (!values.clear && !text) throw new InputError(`Missing ${what}. Use: tmr ${field === 'due' ? 'due --all <when>' : 'target --all <time>'}`);
   const value = values.clear ? null : parse(text); // parse first: bad input changes nothing
   const targets = planTargets(ctx, what);
   for (const t of targets) t[field] = value;
   ctx.dirty = true;
-  if (values.clear) ok(`${c.green('✔')} Cleared the ${field === 'due' ? 'deadline' : 'estimate'} of ${targets.length} task${targets.length === 1 ? '' : 's'}`);
+  if (values.clear) ok(`${c.green('✔')} Cleared the ${field === 'due' ? 'deadline' : 'own target'} of ${targets.length} task${targets.length === 1 ? '' : 's'}`);
   else {
     ok(`${c.green('✔')} ${targets.length} task${targets.length === 1 ? '' : 's'} ${show(value)}`);
     const forecasts = plan(ctx);
     const w = Math.min(32, Math.max(...targets.map((t) => width(t.key))));
-    for (const t of targets) ok(`  ${pad(c.dim(tid(t)), 4, 'right')}  ${pad(c.bold(truncate(t.key, w)), w)}  ${forecastText(forecasts.get(t))}`);
+    for (const t of targets) {
+      const f = forecasts.get(t);
+      ok(`  ${pad(c.dim(tid(t)), 4, 'right')}  ${pad(c.bold(truncate(t.key, w)), w)}  ${(f && forecastText(f)) || missingText(t, ctx)}`);
+    }
     const behind = behindNote(forecasts);
     if (behind) ok(`  ${c.red(behind)}`);
   }
   ok(c.dim(`${targets.length} task${targets.length === 1 ? '' : 's'} changed · tmr undo reverts all of them`));
 }
 
-/** Every unfinished task with a deadline or estimate, in the order the forecast works them. */
+/** Every unfinished task with a deadline or a target, in the order the forecast works them. */
 function listPlan(ctx) {
   const cfg = ctx.db.config;
   const forecasts = plan(ctx);
   const open = [...forecasts.entries()].filter(([t]) => !t.finishedAt);
-  if (!open.length) return void ok(c.dim('No deadlines or estimates yet. Set one: tmr due <task> "05/12 18:00"  (or tmr due --all <when>)'));
+  if (!open.length) return void ok(c.dim('No deadlines or targets yet. Set one: tmr due <task> "05/12 18:00"  (or tmr due --all <when>)'));
   open.sort(([, a], [, b]) => (a.due ?? Infinity) - (b.due ?? Infinity));
   const w = Math.min(32, Math.max(...open.map(([t]) => width(t.key))));
   for (const [t, f] of open) {
     const due = f.due != null ? stamp(f.due, cfg) : c.dim('no deadline');
-    const est = t.estimate ? short(t.estimate) : c.dim('—');
-    ok(`  ${pad(c.dim(tid(t)), 4, 'right')}  ${pad(c.bold(truncate(t.key, w)), w)}  ${pad(due, 11)}  ${pad(est, 7, 'right')}  ${forecastText(f)}`);
+    const missing = f.target ? (f.remaining ? `${short(f.remaining)} missing` : c.green('✔ reached')) : c.dim('no target');
+    ok(`  ${pad(c.dim(tid(t)), 4, 'right')}  ${pad(c.bold(truncate(t.key, w)), w)}  ${pad(due, 11)}  ${pad(missing, 16)}  ${f.due != null ? forecastText(f) : ''}`);
   }
   const notes = planNotes(forecasts, cfg);
   if (notes.length) ok(`\n  ${notes.join(c.dim(' · '))}`);
@@ -953,7 +990,7 @@ export function due(ctx) {
   if (!text) {
     if (!task.due) return void ok(c.dim(`"${task.key}" has no deadline. Set one: tmr due ${tid(task)} "05/12 18:00"`));
     ok(`${name(task)} is due ${stamp(new Date(task.due).getTime(), cfg)}`);
-    ok(planLine(ctx, task));
+    showPlan(ctx, task);
     return;
   }
   const t = parseDue(text, now, cfg.dateFormat);
@@ -961,9 +998,9 @@ export function due(ctx) {
   ctx.dirty = true;
   const when = t > now ? c.dim(`(in ${formatSpan(t - now)})`) : c.red(`(${formatSpan(now - t)} ago)`);
   ok(`${c.green('✔')} ${name(task)} is due ${c.bold(stamp(t, cfg))} ${when}`);
-  ok(planLine(ctx, task));
-  if (!task.estimate && T.statusOf(task) !== T.FINISHED) {
-    ok(c.dim(`  Add an estimate to know if it fits: tmr estimate ${tid(task)} 4h`));
+  showPlan(ctx, task);
+  if (!targetMs(task, cfg) && T.statusOf(task) !== T.FINISHED) {
+    ok(c.dim(`  Set a target to know if it fits: tmr config threshold 8h (every task) or tmr target ${tid(task)} 4h`));
   }
 }
 
@@ -971,33 +1008,39 @@ export function due(ctx) {
 export function estimate(ctx) {
   const { db, positionals, values } = ctx;
   if (values.all) {
-    return setAll(ctx, { field: 'estimate', what: 'an estimate', parse: parseEstimate, show: (v) => `estimated at ${c.bold(short(v))} each` });
+    return setAll(ctx, { field: 'estimate', what: 'a target', parse: parseEstimate, show: (v) => `now target ${c.bold(short(v))} each` });
   }
   if (values.status) throw new InputError('--status only works together with --all');
   if (!positionals.length) {
-    if (values.clear) throw new InputError('Say which task, or use --all to clear every estimate');
+    if (values.clear) throw new InputError('Say which task, or use --all to clear every own target');
     return listPlan(ctx);
   }
   const [key, time, ...extra] = positionals;
   const task = requireTask(db, key);
-  if (extra.length) throw new InputError('Too many arguments. Use: tmr estimate <task> <time>, e.g. tmr estimate api 6h');
+  if (extra.length) throw new InputError('Too many arguments. Use: tmr target <task> <time>, e.g. tmr target api 12h');
+  const cfg = db.config;
+  const fallback = cfg.threshold ? `the threshold (${cfg.threshold})` : 'no target (no threshold is set)';
   if (values.clear) {
-    if (time) throw new InputError('Give an estimate or --clear, not both');
+    if (time) throw new InputError('Give a target or --clear, not both');
     task.estimate = null;
-    ok(`${c.green('✔')} Cleared the estimate of ${name(task)}`);
+    ok(`${c.green('✔')} ${name(task)} uses ${fallback} again`);
     ctx.dirty = true;
     return;
   }
+  const describeTarget = () =>
+    `${c.dim(`· tracked ${short(T.totalMs(task, ctx.now))} · missing`)} ${missingText(task, ctx)}`;
   if (!time) {
-    if (!task.estimate) return void ok(c.dim(`"${task.key}" has no estimate. Set one: tmr estimate ${tid(task)} 4h`));
-    ok(`${name(task)} is estimated at ${c.bold(short(task.estimate))} ${c.dim(`· tracked ${short(T.totalMs(task, ctx.now))}`)}`);
-    ok(planLine(ctx, task));
+    if (!task.estimate) {
+      ok(`${name(task)} uses ${fallback}${cfg.threshold ? ' ' + describeTarget() : ''}`);
+      ok(c.dim(`  Give it its own: tmr target ${tid(task)} 12h`));
+    } else ok(`${name(task)} has its own target ${c.bold(short(task.estimate))} ${describeTarget()}`);
+    if (task.due) showPlan(ctx, task);
     return;
   }
   task.estimate = parseEstimate(time);
   ctx.dirty = true;
-  ok(`${c.green('✔')} ${name(task)} is estimated at ${c.bold(short(task.estimate))} ${c.dim(`· tracked ${short(T.totalMs(task, ctx.now))}`)}`);
-  ok(planLine(ctx, task));
+  ok(`${c.green('✔')} ${name(task)} now has its own target ${c.bold(short(task.estimate))} ${describeTarget()}`);
+  if (task.due) showPlan(ctx, task);
 }
 
 function adjustCmd(ctx, sign) {
@@ -1105,7 +1148,7 @@ const CONFIG_HELP = {
   rate: 'number  Default hourly rate for reports (0 = off)',
   currency: 'text  Currency symbol for amounts',
   round: 'duration  Round each task up in reports, e.g. 15m (empty = off)',
-  threshold: 'duration  Flag durations at or above this (red + ⚑), e.g. 8h (empty = off)',
+  threshold: 'duration  Hours each task should get: Missing column, deadline forecasts, ⚑ once reached, e.g. 8h (empty = off)',
   workHours: 'HH:MM-HH:MM  Deadline forecasts only count these hours of each day, e.g. 09:00-18:00 (empty = all day)',
   color: 'auto|always|never  Colored output',
 };

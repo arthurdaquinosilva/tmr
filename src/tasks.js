@@ -1,6 +1,7 @@
 // Task model. A task is plain JSON:
 // { key, description, createdAt, finishedAt, due, estimate, sessions: [{start, end?}], adjustments: [{ms, at, note}] }
-// due is an ISO date or null; estimate is how much work the task needs, in ms, or null.
+// due is an ISO date or null; estimate is this task's own target (hours it should get), in ms,
+// or null to use the threshold setting. Users see it as the task's "target".
 // Status is derived, never stored, so it can't drift out of sync with the data.
 
 import { formatDuration, formatTime } from './time.js';
@@ -157,31 +158,32 @@ export function lastActivity(task, now) {
 
 /**
  * Will each task make its deadline? Unfinished tasks with a deadline are worked
- * one at a time, earliest deadline first, starting now; each needs what is left
- * of its estimate (tasks without an estimate add nothing). `available(from, to)`
- * says how much working time lies between two moments (all of it by default).
+ * one at a time, earliest deadline first, starting now; each needs what is
+ * missing to reach its target (tasks without a target add nothing).
+ * `available(from, to)` says how much working time lies between two moments
+ * (all of it by default); `target(task)` gives the hours a task should get, or null.
  *
- * Returns a Map task → forecast, only for tasks with a deadline or an estimate:
- *   { state, due, estimate, tracked, remaining, over, left, slack, late }
- * state: on-track | at-risk | overdue | open (deadline, no estimate) |
- *        no-due (estimate only) | on-time | late (finished) | done (finished, no deadline)
+ * Returns a Map task → forecast, only for tasks with a deadline or a target:
+ *   { state, due, target, tracked, remaining, over, left, slack, late }
+ * state: on-track | at-risk | overdue | open (deadline, no target) |
+ *        no-due (target only) | on-time | late (finished) | done (finished, no deadline)
  * slack: working time to spare before the deadline (negative = that much short).
  */
-export function forecast(tasks, now, available = (a, b) => Math.max(0, b - a)) {
+export function forecast(tasks, now, available = (a, b) => Math.max(0, b - a), target = (t) => t.estimate ?? null) {
   const out = new Map();
   const queue = [];
   for (const t of tasks) {
     const due = t.due ? ms(t.due) : null;
-    const estimate = t.estimate ?? null;
-    if (due == null && estimate == null) continue;
+    const goal = target(t);
+    if (due == null && goal == null) continue;
     const tracked = totalMs(t, now);
     const f = {
       state: null,
       due,
-      estimate,
+      target: goal,
       tracked,
-      remaining: estimate != null ? Math.max(0, estimate - tracked) : null,
-      over: estimate != null ? Math.max(0, tracked - estimate) : 0,
+      remaining: goal != null ? Math.max(0, goal - tracked) : null,
+      over: goal != null ? Math.max(0, tracked - goal) : 0,
       left: due != null ? due - now : null,
       slack: null,
       late: null,
@@ -203,7 +205,7 @@ export function forecast(tasks, now, available = (a, b) => Math.max(0, b - a)) {
     f.slack = available(now, f.due) - work;
     if (f.due <= now) f.state = 'overdue';
     else if (f.slack < 0) f.state = 'at-risk';
-    else f.state = f.estimate == null ? 'open' : 'on-track';
+    else f.state = f.target == null ? 'open' : 'on-track';
   }
   return out;
 }
