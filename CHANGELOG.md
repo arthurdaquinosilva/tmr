@@ -3,6 +3,15 @@
 All notable changes to this project are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project uses [Semantic Versioning](https://semver.org/).
 
+## [1.7.0] - 2026-12-04
+
+### Added
+
+- `tmr log` shows when a task was first started and last paused (`first started 03/12 12:13 · last paused 04/12 00:41`, or `not started yet` / `never paused`).
+- JSON and CSV exports gain `firstStart` / `first_start` and `lastPause` / `last_pause`. CSV also gains an `id` column. New CSV columns go at the end, so scripts that read the old ones by position keep working.
+- The markdown export has an ID column and flags durations at or above the threshold with `⚑`.
+- `export` takes `--rate` and `--round` like `report`. They round the durations and add an amount (an Amount column in md and csv, `amount` in json). JSON also gains `overThreshold`.
+
 ## [1.6.2] - 2026-12-03
 
 1.6.1 was tagged but never released: a test that depended on the time of day failed in CI. 1.6.2 contains the same change with that test fixed.
@@ -87,6 +96,7 @@ First release.
 - Shell completion for zsh and bash, covering commands and task names.
 - Safe storage: atomic writes, a lock against concurrent runs, data validation, schema versioning, and a data file only your user can read.
 
+[1.7.0]: https://github.com/arthurdaquinosilva/tmr/releases/tag/v1.7.0
 [1.6.2]: https://github.com/arthurdaquinosilva/tmr/releases/tag/v1.6.2
 [1.6.0]: https://github.com/arthurdaquinosilva/tmr/releases/tag/v1.6.0
 [1.5.0]: https://github.com/arthurdaquinosilva/tmr/releases/tag/v1.5.0

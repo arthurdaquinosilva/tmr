@@ -136,9 +136,11 @@ export const COMMANDS = [
       format: { type: 'string', short: 'f', arg: '<fmt>', desc: 'json (default), csv, md' },
       output: { type: 'string', short: 'o', arg: '<file>', desc: 'Write to a file instead of stdout' },
       ...FILTERS,
+      rate: { type: 'string', arg: '<n>', desc: 'Hourly rate, adds an amount (Amount column in md/csv)' },
+      round: { type: 'string', arg: '<dur>', desc: 'Round each task up, e.g. 15m' },
     },
     max: 1, run: cmd.exportTasks, readOnly: true,
-    examples: ['tmr export -f md --week', 'tmr e -f csv -o hours.csv'],
+    examples: ['tmr export -f md --week', 'tmr e -f md --today -o today.md', 'tmr e -f md --since month --rate 80 --round 15m', 'tmr e -f csv -o hours.csv'],
   },
   // Editing
   {

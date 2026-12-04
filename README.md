@@ -23,8 +23,8 @@ It has no dependencies and needs Node ≥ 22.
 From a release (pick any version on the [releases page](https://github.com/arthurdaquinosilva/tmr/releases)):
 
 ```sh
-gh release download v1.6.2 -R arthurdaquinosilva/tmr -p '*.tgz' -D /tmp
-npm install -g /tmp/tmr-1.6.2.tgz
+gh release download v1.7.0 -R arthurdaquinosilva/tmr -p '*.tgz' -D /tmp
+npm install -g /tmp/tmr-1.7.0.tgz
 ```
 
 From a clone (handy if you want to hack on it, since `git pull` updates the command):
@@ -77,8 +77,9 @@ tmr r --today                  # time tracked today only (-w for this week)
 tmr r --month                  # this month (-m); --last 2h for a rolling window
 tmr r -s running,paused        # by status
 tmr r --since 01/11 --until 15/11 --rate 80 --round 15m   # billing view
-tmr log api                    # every session and adjustment of a task
+tmr log api                    # every session and adjustment; header shows first start and last pause
 tmr export -f md --week        # json (default), csv, md; -o file
+tmr e -f md --since month --rate 80 --round 15m -o invoice.md   # md table with ids, ⚑ and amounts
 ```
 
 ### Live clocks

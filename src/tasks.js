@@ -123,6 +123,17 @@ export function startedIn(task, range) {
   return inRange(firstActivity(task), range);
 }
 
+/** When the task was first started (its first session), or null if it never ran. */
+export function firstStart(task) {
+  return task.sessions[0] ? ms(task.sessions[0].start) : null;
+}
+
+/** When the task was last paused or stopped (end of its latest closed session), or null. */
+export function lastPause(task) {
+  for (let i = task.sessions.length - 1; i >= 0; i--) if (task.sessions[i].end) return ms(task.sessions[i].end);
+  return null;
+}
+
 export function firstActivity(task) {
   const times = [ms(task.createdAt)];
   if (task.sessions[0]) times.push(ms(task.sessions[0].start));

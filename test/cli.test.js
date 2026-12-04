@@ -481,3 +481,49 @@ test('changing the threshold shows up in a running live view', async () => {
   child.kill('SIGTERM');
   assert.match(frames().at(-1), /api[^\n]*⚑/);
 });
+
+test('log and exports show when a task first started and was last paused', () => {
+  const { run, db } = setup();
+  run('new', 'idle-one');
+  run('start', 'api', '--at', '2h');
+  run('pause', 'api', '--at', '90m');
+  run('start', 'api', '--at', '30m'); // running again, so the last pause was 90m ago
+
+  assert.match(run('log', 'idle-one').out, /not started yet/);
+  const head = run('log', 'api').out.split('\n')[1];
+  assert.match(head, /first started \d\d\/\d\d \d\d:\d\d · last paused \d\d\/\d\d \d\d:\d\d · 2 sessions/);
+  run('start', 'fresh');
+  assert.match(run('log', 'fresh').out, /first started .* · never paused/);
+
+  const api = db().tasks.api;
+  const json = JSON.parse(run('export').out);
+  const row = json.find((t) => t.key === 'api');
+  assert.equal(row.firstStart, api.sessions[0].start);
+  assert.equal(row.lastPause, api.sessions[0].end);
+  assert.equal(json.find((t) => t.key === 'idle-one').firstStart, null);
+
+  const csv = run('export', '-f', 'csv').out.trim().split('\n');
+  assert.equal(csv[0], 'task,status,description,first_activity,last_activity,seconds,duration,id,first_start,last_pause');
+  const apiLine = csv.find((l) => l.startsWith('api,'));
+  assert.ok(apiLine.endsWith(`,t2,${api.sessions[0].start},${api.sessions[0].end}`));
+});
+
+test('markdown export has ids, the threshold flag, and optional rate/round', () => {
+  const { run } = setup();
+  run('start', 'long', '--at', '2h');
+  run('add', 'short', '10m');
+  run('config', 'threshold', '1h');
+
+  const md = run('export', '-f', 'md').out;
+  assert.match(md, /^\| ID \| Status \| Task \| Description \| Dates \| Duration \|$/m);
+  assert.match(md, /^\| t1 \| running \| long \|.*\| 02h 00m 0\ds ⚑ \|$/m);
+  assert.match(md, /^\| t2 \| idle \| short \|.*\| 00h 10m 00s \|$/m);
+  assert.match(md, /_⚑ = at or above 1h_/);
+
+  const billed = run('export', '-f', 'md', '-s', 'idle', '--rate', '60', '--round', '15m').out;
+  assert.match(billed, /\| Duration \| Amount \|/);
+  assert.match(billed, /\| t2 \| idle \| short \|.*\| 00h 15m 00s \| \$15\.00 \|/);
+  assert.match(billed, /\*\*Total\*\* \| \*\*00h 15m 00s\*\* \| \*\*\$15\.00\*\*/);
+  assert.match(run('export', '-f', 'csv', '--rate', '60', '-s', 'idle').out, /,amount\n[\s\S]*,10\.00$/m);
+  assert.equal(JSON.parse(run('export', '--rate', '60', '-s', 'idle').out)[0].amount, 10);
+});

@@ -468,6 +468,15 @@ async function watch(ctx, render) {
 
 // ───────────────────────── reports ─────────────────────────
 
+/** Hourly rate and rounding for report/export: flags win over the config. */
+function billing(values, cfg) {
+  const rate = values.rate != null ? Number(values.rate) : Number(cfg.rate) || 0;
+  if (Number.isNaN(rate) || rate < 0) throw new InputError(`Invalid rate "${values.rate}"`);
+  const roundSpec = values.round ?? cfg.round;
+  const round = roundSpec ? parseDuration(roundSpec) : 0;
+  return { rate, round };
+}
+
 export function report(ctx) {
   if (ctx.values.watch) return watch(ctx, renderReport);
   ok(renderReport(ctx));
@@ -479,10 +488,7 @@ function renderReport(ctx) {
   const pattern = positionals[0];
   const { tasks, range, statuses } = select(ctx, pattern);
 
-  const rate = values.rate != null ? Number(values.rate) : Number(cfg.rate) || 0;
-  if (Number.isNaN(rate) || rate < 0) throw new InputError(`Invalid rate "${values.rate}"`);
-  const roundSpec = values.round ?? cfg.round;
-  const round = roundSpec ? parseDuration(roundSpec) : 0;
+  const { rate, round } = billing(values, cfg);
 
   const filters = [
     pattern && pattern !== 'all' && `"${pattern}"`,
@@ -550,8 +556,13 @@ function renderLog(ctx) {
 
   lines.push(`${c.dim(tid(task))}  ${c.bold(task.key)}  ${statusBadge(st)}`);
   if (task.description) lines.push(c.dim(task.description));
+  const when = (t) => `${formatDate(t, cfg.dateFormat)} ${formatTime(t)}`;
+  const first = T.firstStart(task);
+  const paused = T.lastPause(task);
   const meta = [
-    `created ${formatDate(task.createdAt, cfg.dateFormat)} ${formatTime(new Date(task.createdAt).getTime())}`,
+    `created ${when(new Date(task.createdAt).getTime())}`,
+    first != null ? `first started ${when(first)}` : 'not started yet',
+    first != null && (paused != null ? `last paused ${when(paused)}` : 'never paused'),
     `${task.sessions.length} session${task.sessions.length === 1 ? '' : 's'}`,
     task.finishedAt && `finished ${formatDate(task.finishedAt, cfg.dateFormat)} ${formatTime(new Date(task.finishedAt).getTime())}`,
   ].filter(Boolean);
@@ -603,43 +614,79 @@ function renderLog(ctx) {
   return lines.join('\n');
 }
 
-function exportRows(tasks, ctx, range) {
-  return tasks.map((t) => ({
-    id: tid(t),
-    key: t.key,
-    status: T.statusOf(t),
-    description: t.description,
-    firstActivity: new Date(T.firstActivity(t)).toISOString(),
-    lastActivity: new Date(T.lastActivity(t, ctx.now)).toISOString(),
-    seconds: Math.floor(T.totalMs(t, ctx.now, range) / 1000),
-    duration: dur(T.totalMs(t, ctx.now, range)),
-  }));
+function exportRows(tasks, ctx, range, { rate, round }) {
+  const isoOrNull = (t) => (t == null ? null : new Date(t).toISOString());
+  return tasks.map((t) => {
+    const ms = roundUp(T.totalMs(t, ctx.now, range), round);
+    const row = {
+      id: tid(t),
+      key: t.key,
+      status: T.statusOf(t),
+      description: t.description,
+      firstActivity: new Date(T.firstActivity(t)).toISOString(),
+      lastActivity: new Date(T.lastActivity(t, ctx.now)).toISOString(),
+      firstStart: isoOrNull(T.firstStart(t)),
+      lastPause: isoOrNull(T.lastPause(t)),
+      seconds: Math.floor(ms / 1000),
+      duration: dur(ms),
+      overThreshold: isOver(ms, ctx.db.config),
+    };
+    if (rate) row.amount = Math.round((ms / 3_600_000) * rate * 100) / 100;
+    return row;
+  });
 }
 
 export function exportTasks(ctx) {
   const { values, positionals, db } = ctx;
   const format = (values.format ?? 'json').toLowerCase();
   const { tasks, range } = select(ctx, positionals[0]);
-  const rows = exportRows(tasks, ctx, range);
+  const bill = billing(values, db.config);
+  const rows = exportRows(tasks, ctx, range, bill);
   let text;
 
   if (format === 'json') {
     text = JSON.stringify(rows.map((r, i) => ({ ...r, sessions: tasks[i].sessions, adjustments: tasks[i].adjustments })), null, 2);
   } else if (format === 'csv') {
     const esc = (v) => (/[",\n]/.test(String(v)) ? `"${String(v).replace(/"/g, '""')}"` : String(v));
-    const head = ['task', 'status', 'description', 'first_activity', 'last_activity', 'seconds', 'duration'];
-    text = [head.join(','), ...rows.map((r) => [r.key, r.status, r.description, r.firstActivity, r.lastActivity, r.seconds, r.duration].map(esc).join(','))].join('\n');
+    // New columns go at the end so scripts reading the old ones by position keep working.
+    const head = ['task', 'status', 'description', 'first_activity', 'last_activity', 'seconds', 'duration', 'id', 'first_start', 'last_pause'];
+    if (bill.rate) head.push('amount');
+    text = [
+      head.join(','),
+      ...rows.map((r) =>
+        [r.key, r.status, r.description, r.firstActivity, r.lastActivity, r.seconds, r.duration, r.id, r.firstStart ?? '', r.lastPause ?? '', ...(bill.rate ? [r.amount.toFixed(2)] : [])]
+          .map(esc)
+          .join(','),
+      ),
+    ].join('\n');
   } else if (format === 'md' || format === 'markdown') {
     const esc = (s) => String(s).replace(/\|/g, '\\|');
     const total = rows.reduce((s, r) => s + r.seconds * 1000, 0);
+    const cfg = db.config;
+    const head = ['ID', 'Status', 'Task', 'Description', 'Dates', 'Duration'];
+    const align = ['---:', '---', '---', '---', ':---:', '---:'];
+    if (bill.rate) head.push('Amount'), align.push('---:');
+    const line = (cells) => `| ${cells.join(' | ')} |`;
+    const totalRow = ['', '', '', '', '**Total**', `**${dur(total)}**`];
+    if (bill.rate) totalRow.push(`**${money((total / 3_600_000) * bill.rate, cfg)}**`);
+    const notes = [bill.round && `each task rounded up to ${short(bill.round)}`, bill.rate && `${money(bill.rate, cfg)}/h`, cfg.threshold && `⚑ = at or above ${cfg.threshold}`].filter(Boolean);
     text = [
-      '| Status | Task | Description | Dates | Duration |',
-      '| --- | --- | --- | :---: | ---: |',
-      ...rows.map(
-        (r, i) =>
-          `| ${r.status} | ${esc(r.key)} | ${esc(r.description || '—')} | ${formatDateRange(T.firstActivity(tasks[i]), T.lastActivity(tasks[i], ctx.now), db.config.dateFormat)} | ${r.duration} |`,
-      ),
-      `| | | | **Total** | **${dur(total)}** |`,
+      line(head),
+      line(align),
+      ...rows.map((r, i) => {
+        const cells = [
+          r.id,
+          r.status,
+          esc(r.key),
+          esc(r.description || '—'),
+          formatDateRange(T.firstActivity(tasks[i]), T.lastActivity(tasks[i], ctx.now), cfg.dateFormat),
+          r.overThreshold ? `${r.duration} ⚑` : r.duration,
+        ];
+        if (bill.rate) cells.push(money(r.amount, cfg));
+        return line(cells);
+      }),
+      line(totalRow),
+      ...(notes.length ? ['', `_${notes.join(' · ')}_`] : []),
     ].join('\n');
   } else {
     throw new InputError(`Unknown format "${format}". Use: json, csv, md`);
