@@ -528,7 +528,7 @@ test('markdown export has ids, the threshold flag, and optional rate/round', () 
   assert.equal(JSON.parse(run('export', '--rate', '60', '-s', 'idle').out)[0].amount, 10);
 });
 
-test('report shows first start and last pause: hour only today, date before', () => {
+test('report shows first start and last pause, always with the date', () => {
   const { home, run, db } = setup();
   run('start', 'api', '--at', '20m');
   run('pause', 'api', '--at', '10m');
@@ -544,8 +544,8 @@ test('report shows first start and last pause: hour only today, date before', ()
 
   const out = run('report').out;
   assert.match(out, /│ First start │ Last pause\s+│/);
-  // api ran minutes ago: hour only, unless that was before midnight (then it has the date)
-  assert.match(out, /│ api\s+│ —\s+│\s+(\d\d\/\d\d )?\d\d:\d\d\s+│\s+(\d\d\/\d\d )?\d\d:\d\d\s+│/);
-  assert.match(out, /│ old\s+│ —\s+│ \d\d\/\d\d \d\d:\d\d │ \d\d\/\d\d \d\d:\d\d │/); // days ago: with date
+  // today and days ago look the same: date + hour
+  assert.match(out, /│ api\s+│ —\s+│ \d\d\/\d\d \d\d:\d\d │ \d\d\/\d\d \d\d:\d\d │/);
+  assert.match(out, /│ old\s+│ —\s+│ \d\d\/\d\d \d\d:\d\d │ \d\d\/\d\d \d\d:\d\d │/);
   assert.match(out, /│ later\s+│ —\s+│\s+—\s+│\s+—\s+│/); // never started
 });

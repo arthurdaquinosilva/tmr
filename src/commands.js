@@ -468,14 +468,12 @@ async function watch(ctx, render) {
 // ───────────────────────── reports ─────────────────────────
 
 /**
- * A moment for a table cell: just the hour when it's today ("12:13"),
- * otherwise with the date ("03/12 21:40"); "—" when there is none.
- * full: always include the date (for exported files read on other days).
+ * A moment for a table cell, always with the date ("04/12 00:01") so rows read
+ * the same across midnight; "—" when there is none (dimmed in the terminal).
  */
-function stamp(t, now, cfg, { full = false } = {}) {
-  if (t == null) return full ? '—' : c.dim('—');
-  const time = formatTime(t);
-  return !full && startOfDay(t) === startOfDay(now) ? time : `${formatDate(t, cfg.dateFormat)} ${time}`;
+function stamp(t, cfg, { plain = false } = {}) {
+  if (t == null) return plain ? '—' : c.dim('—');
+  return `${formatDate(t, cfg.dateFormat)} ${formatTime(t)}`;
 }
 
 /** Hourly rate and rounding for report/export: flags win over the config. */
@@ -532,8 +530,8 @@ function renderReport(ctx) {
       statusBadge(st),
       t.key,
       t.description || c.dim('—'),
-      stamp(T.firstStart(t), now, cfg),
-      stamp(T.lastPause(t), now, cfg),
+      stamp(T.firstStart(t), cfg),
+      stamp(T.lastPause(t), cfg),
       time,
     ];
     if (rate) row.push(money((ms / 3_600_000) * rate, cfg));
@@ -691,8 +689,8 @@ export function exportTasks(ctx) {
           r.status,
           esc(r.key),
           esc(r.description || '—'),
-          stamp(T.firstStart(tasks[i]), ctx.now, cfg, { full: true }),
-          stamp(T.lastPause(tasks[i]), ctx.now, cfg, { full: true }),
+          stamp(T.firstStart(tasks[i]), cfg, { plain: true }),
+          stamp(T.lastPause(tasks[i]), cfg, { plain: true }),
           r.overThreshold ? `${r.duration} ⚑` : r.duration,
         ];
         if (bill.rate) cells.push(money(r.amount, cfg));
