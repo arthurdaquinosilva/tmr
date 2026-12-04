@@ -23,8 +23,8 @@ It has no dependencies and needs Node ≥ 22.
 From a release (pick any version on the [releases page](https://github.com/arthurdaquinosilva/tmr/releases)):
 
 ```sh
-gh release download v1.6.1 -R arthurdaquinosilva/tmr -p '*.tgz' -D /tmp
-npm install -g /tmp/tmr-1.6.1.tgz
+gh release download v1.6.2 -R arthurdaquinosilva/tmr -p '*.tgz' -D /tmp
+npm install -g /tmp/tmr-1.6.2.tgz
 ```
 
 From a clone (handy if you want to hack on it, since `git pull` updates the command):

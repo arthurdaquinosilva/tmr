@@ -268,11 +268,12 @@ test('resume --all brings back exactly the tasks paused together', () => {
 });
 
 test('delete by range matches tasks that started in it, never older ones', () => {
+  // Every step must give the same result at any time of day (CI runs around midnight UTC too).
   const { home, run, db } = setup();
-  run('start', 'long-running', '--at', '3h'); // started 3h ago, still running today
-  run('start', 'fresh', '--at', '20m');
+  run('start', 'long-running', '--at', '3h'); // started 3h ago, still running
+  run('start', 'fresh', '--at', '90m');
   run('add', 'old', '1h');
-  // Backdate "old" to 40 days ago, then work on it again today.
+  // Backdate "old" to 40 days ago, then work on it again now.
   const data = db();
   const past = new Date(Date.now() - 40 * 86_400_000).toISOString();
   data.tasks.old.createdAt = past;
@@ -280,16 +281,19 @@ test('delete by range matches tasks that started in it, never older ones', () =>
   fs.writeFileSync(path.join(home, 'db.json'), JSON.stringify(data));
   run('start', 'old');
 
-  const out = run('rm', '--last', '1h', '-y').out;
-  assert.match(out, /Deleted 1 task/);
+  // Only "fresh" started in the last 2h; the other two merely ran in it.
+  assert.match(run('rm', '--last', '2h', '-y').out, /Deleted 1 task/);
   assert.deepEqual(Object.keys(db().tasks).sort(), ['long-running', 'old']);
 
+  assert.match(run('undo').out, /./); // brings "fresh" back
+  assert.ok(db().tasks.fresh);
+
   // --today must not catch "old", even though it ran today
+  run('rm', 'fresh', '-y');
+  run('rm', 'long-running', '-y');
+  run('start', 'brand-new');
   assert.match(run('rm', '--today', '-y').out, /Deleted 1 task/);
   assert.deepEqual(Object.keys(db().tasks), ['old']);
-
-  assert.match(run('undo').out, /./); // brings long-running back
-  assert.ok(db().tasks['long-running']);
 
   assert.equal(run('rm', '--since', '10:00', '--until', '9:00', '-y').code, 1); // backwards range
   assert.equal(run('rm', '--today', '--month', '-y').code, 1); // two ranges at once
