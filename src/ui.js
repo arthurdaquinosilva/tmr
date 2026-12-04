@@ -23,9 +23,6 @@ export const c = {
   gray: wrap(90, 39),
 };
 
-/** Is colored output on? (Highlights fall back to a marker when it isn't.) */
-export const colorEnabled = () => enabled;
-
 const ANSI = /\x1b\[[0-9;]*m/g;
 export const strip = (s) => String(s).replace(ANSI, '');
 

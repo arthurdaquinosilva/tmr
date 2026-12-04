@@ -20,7 +20,7 @@ import {
   roundUp,
   startOfDay,
 } from './time.js';
-import { c, colorEnabled, ok, pad, statusBadge, statusIcon, table, truncate, warn, width } from './ui.js';
+import { c, ok, pad, statusBadge, statusIcon, table, truncate, warn, width } from './ui.js';
 
 const dur = (ms) => formatDuration(ms);
 
@@ -32,12 +32,13 @@ const isOver = (ms, cfg) => {
 };
 
 /**
- * A duration as shown in a view: red when it reaches the threshold (with a ⚑
- * marker instead when color is off), otherwise green while running.
+ * A duration as shown in a view: flagged with ⚑ when it reaches the threshold
+ * (and red when color is on, so the flag also survives copy/paste), otherwise
+ * green while running.
  */
 function durShown(ms, cfg, { running = false } = {}) {
   const text = dur(ms);
-  if (isOver(ms, cfg)) return colorEnabled() ? c.red(text) : `${text} ⚑`;
+  if (isOver(ms, cfg)) return c.red(`${text} ⚑`);
   return running ? c.green(text) : text;
 }
 const short = (ms) => formatDuration(ms, { compact: true });
@@ -788,7 +789,7 @@ const CONFIG_HELP = {
   rate: 'number  Default hourly rate for reports (0 = off)',
   currency: 'text  Currency symbol for amounts',
   round: 'duration  Round each task up in reports, e.g. 15m (empty = off)',
-  threshold: 'duration  Show durations at or above this in red, e.g. 8h (empty = off)',
+  threshold: 'duration  Flag durations at or above this (red + ⚑), e.g. 8h (empty = off)',
   color: 'auto|always|never  Colored output',
 };
 

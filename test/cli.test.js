@@ -453,7 +453,7 @@ test('threshold highlights durations at or above it, on the number shown', () =>
 
   // red when color is on
   const colored = spawnSync(process.execPath, [BIN, 'report', '--color'], { env: { ...process.env, TMR_HOME: home }, encoding: 'utf8' }).stdout;
-  assert.match(colored, /\x1b\[31m02h 00m 0\ds\x1b\[39m/);
+  assert.match(colored, /\x1b\[31m02h 00m 0\ds ⚑\x1b\[39m/); // red and flagged
 
   assert.match(run('config', 'threshold', '0').out, /threshold = ""/); // 0 turns it off
   assert.doesNotMatch(run('report').out, /⚑/);

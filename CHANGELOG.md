@@ -3,6 +3,12 @@
 All notable changes to this project are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project uses [Semantic Versioning](https://semver.org/).
 
+## [1.6.1] - 2026-12-03
+
+### Changed
+
+- Durations over the threshold now always get the `⚑` flag, also in the terminal with color on (red + ⚑). Before, the flag only appeared when color was off, so it showed up in copied output but not on screen.
+
 ## [1.6.0] - 2026-12-03
 
 ### Added
@@ -79,6 +85,7 @@ First release.
 - Shell completion for zsh and bash, covering commands and task names.
 - Safe storage: atomic writes, a lock against concurrent runs, data validation, schema versioning, and a data file only your user can read.
 
+[1.6.1]: https://github.com/arthurdaquinosilva/tmr/releases/tag/v1.6.1
 [1.6.0]: https://github.com/arthurdaquinosilva/tmr/releases/tag/v1.6.0
 [1.5.0]: https://github.com/arthurdaquinosilva/tmr/releases/tag/v1.5.0
 [1.4.0]: https://github.com/arthurdaquinosilva/tmr/releases/tag/v1.4.0
