@@ -549,3 +549,20 @@ test('report shows first start and last pause, always with the date', () => {
   assert.match(out, /│ old\s+│ —\s+│ \d\d\/\d\d \d\d:\d\d │ \d\d\/\d\d \d\d:\d\d │/);
   assert.match(out, /│ later\s+│ —\s+│\s+—\s+│\s+—\s+│/); // never started
 });
+
+test('report draws a line between unfinished and finished tasks', () => {
+  const { run } = setup();
+  const separators = (out) => out.split('\n').filter((l) => l.startsWith('╟') && l.includes('┼')).length; // header line counts as 1
+  run('start', 'done', '--at', '1h');
+  run('finish', 'done');
+  assert.equal(separators(run('report').out), 1); // only finished tasks: no extra line
+
+  run('start', 'api');
+  run('new', 'later');
+  const out = run('report').out;
+  assert.equal(separators(out), 2);
+  assert.match(out, /later[^\n]*\n╟─+┼[^\n]*\n║\s+t1 │ ✔ finished │ done/); // right before the first finished task
+
+  assert.equal(separators(run('report', '--sort', 'name').out), 1); // mixed order: no line
+  assert.equal(separators(run('report', '-s', 'running').out), 1); // nothing finished shown: no line
+});

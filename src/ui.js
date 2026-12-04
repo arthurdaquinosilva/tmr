@@ -87,7 +87,11 @@ export const fail = (msg) => console.error(`${c.red('✖')} ${msg}`);
  *   rows:    string[][]
  *   footer:  [left, right][]  full-width lines under the rows
  */
-export function table({ columns, rows, footer = [] }) {
+/** Put this in a table's rows to draw a separator line there. */
+export const SEPARATOR = Symbol('separator');
+
+export function table({ columns, rows: allRows, footer = [] }) {
+  const rows = allRows.filter((r) => r !== SEPARATOR);
   const n = columns.length;
   const w = columns.map((col, i) => {
     const natural = Math.max(width(col.header), ...rows.map((r) => width(r[i] ?? '')));
@@ -125,7 +129,7 @@ export function table({ columns, rows, footer = [] }) {
     b('║');
 
   const out = [line('╔', '═', '╤', '╗'), row(columns.map((col) => col.header), c.bold), line('╟', '─', '┼', '╢')];
-  for (const r of rows) out.push(row(r));
+  for (const r of allRows) out.push(r === SEPARATOR ? line('╟', '─', '┼', '╢') : row(r));
   if (footer.length) {
     out.push(line('╟', '─', '┴', '╢'));
     for (const [l, r] of footer) {

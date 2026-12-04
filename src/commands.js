@@ -19,7 +19,7 @@ import {
   roundUp,
   startOfDay,
 } from './time.js';
-import { c, ok, pad, statusBadge, statusIcon, table, truncate, warn, width } from './ui.js';
+import { SEPARATOR, c, ok, pad, statusBadge, statusIcon, table, truncate, warn, width } from './ui.js';
 
 const dur = (ms) => formatDuration(ms);
 
@@ -537,6 +537,11 @@ function renderReport(ctx) {
     if (rate) row.push(money((ms / 3_600_000) * rate, cfg));
     return row;
   });
+  // With the default status order, a line separates finished tasks from the rest.
+  if ((values.sort ?? 'status') === 'status') {
+    const firstDone = tasks.findIndex((t) => T.statusOf(t) === T.FINISHED);
+    if (firstDone > 0) rows.splice(firstDone, 0, SEPARATOR);
+  }
 
   const left = [`${tasks.length} task${tasks.length === 1 ? '' : 's'}`, ...statusCounts(tasks)].join(c.dim(' · '));
   let right = `${c.dim('Total')} ${c.bold(dur(total))}`;

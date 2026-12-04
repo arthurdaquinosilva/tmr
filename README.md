@@ -12,6 +12,7 @@ It has no dependencies and needs Node ≥ 22.
 ║ t1 │ ● running  │ Database Task   │ index tuning  │ 21/11 09:05 │ 21/11 09:25 │ 00h 36m 08s ║
 ║ t3 │ ‖ paused   │ C Compiler Task │ —             │ 21/11 10:02 │ 21/11 10:04 │ 00h 02m 36s ║
 ║ t2 │ ‖ paused   │ Git Task        │ —             │ 21/11 09:30 │ 21/11 09:43 │ 00h 13m 43s ║
+╟────┼────────────┼─────────────────┼───────────────┼─────────────┼─────────────┼─────────────╢
 ║ t4 │ ✔ finished │ Redis Task      │ caching layer │ 21/11 10:15 │ 21/11 10:17 │ 00h 02m 18s ║
 ╟────┴────────────┴─────────────────┴───────────────┴─────────────┴─────────────┴─────────────╢
 ║ 4 tasks · ● 1 running · ‖ 2 paused · ✔ 1 finished                         Total 00h 54m 45s ║
@@ -23,8 +24,8 @@ It has no dependencies and needs Node ≥ 22.
 From a release (pick any version on the [releases page](https://github.com/arthurdaquinosilva/tmr/releases)):
 
 ```sh
-gh release download v1.8.1 -R arthurdaquinosilva/tmr -p '*.tgz' -D /tmp
-npm install -g /tmp/tmr-1.8.1.tgz
+gh release download v1.9.0 -R arthurdaquinosilva/tmr -p '*.tgz' -D /tmp
+npm install -g /tmp/tmr-1.9.0.tgz
 ```
 
 From a clone (handy if you want to hack on it, since `git pull` updates the command):

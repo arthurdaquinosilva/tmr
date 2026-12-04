@@ -3,6 +3,12 @@
 All notable changes to this project are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project uses [Semantic Versioning](https://semver.org/).
 
+## [1.9.0] - 2026-12-04
+
+### Added
+
+- `report` (and `report --watch`) draws a line between unfinished tasks (running, paused, idle) and finished ones. It only appears with the default status order and when both groups are shown.
+
 ## [1.8.1] - 2026-12-04
 
 ### Changed
@@ -108,6 +114,7 @@ First release.
 - Shell completion for zsh and bash, covering commands and task names.
 - Safe storage: atomic writes, a lock against concurrent runs, data validation, schema versioning, and a data file only your user can read.
 
+[1.9.0]: https://github.com/arthurdaquinosilva/tmr/releases/tag/v1.9.0
 [1.8.1]: https://github.com/arthurdaquinosilva/tmr/releases/tag/v1.8.1
 [1.8.0]: https://github.com/arthurdaquinosilva/tmr/releases/tag/v1.8.0
 [1.7.0]: https://github.com/arthurdaquinosilva/tmr/releases/tag/v1.7.0
