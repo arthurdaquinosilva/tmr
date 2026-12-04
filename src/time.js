@@ -181,3 +181,97 @@ export function roundUp(ms, unit) {
   if (!unit) return ms;
   return Math.ceil(ms / unit) * unit;
 }
+
+const WEEKDAYS = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'];
+
+/**
+ * A deadline (a moment ahead, usually). A day without a time means the end of that day (23:59).
+ *   "18:00"                     today at 18:00 (tomorrow if that already passed)
+ *   "tomorrow", "fri 18:00"     next such day, end of day or at the time given
+ *   "05/12", "05/12 18:00", "2026-12-05 18:00"   a date (this year, or next if already gone)
+ *   "3h", "in 2d", "+90m"       that long from now
+ */
+export function parseDue(input, now, fmt = 'dd/mm') {
+  const raw = String(input ?? '').trim();
+  const s = raw.toLowerCase().replace(/\s+/g, ' ');
+  const bad = () =>
+    new InputError(`Invalid deadline "${raw}". Use 18:00, tomorrow, "fri 18:00", "05/12 18:00", "2026-12-05 18:00" or 3h / 2d (from now)`);
+  if (!s) throw bad();
+
+  const rel = s.match(/^(?:in |\+)?\s*((?:\d+(?:\.\d+)?[dhms] ?)+)$/);
+  if (rel) return now + parseDuration(rel[1]);
+
+  const m = s.match(/^(.*?)(?:[ t]?(\d{1,2}):(\d{2}))?$/);
+  const [, dayPart, hh, mm] = m;
+  const day = dayPart.trim();
+  if (hh != null && (+hh > 23 || +mm > 59)) throw bad();
+  const at = (d) => {
+    const x = new Date(d);
+    if (hh != null) x.setHours(+hh, +mm, 0, 0);
+    else x.setHours(23, 59, 0, 0);
+    return x.getTime();
+  };
+
+  if (!day) {
+    if (hh == null) throw bad();
+    const t = at(now);
+    return t <= now ? at(startOfDay(now) + DAY + 3_600_000) : t; // +1h keeps DST from landing on the same day
+  }
+  if (day === 'today') return at(now);
+  if (day === 'tomorrow') return at(startOfDay(now) + DAY + 3_600_000);
+  const wd = day.length >= 3 ? WEEKDAYS.findIndex((w) => w.startsWith(day)) : -1;
+  if (wd >= 0) {
+    const ahead = (wd - new Date(now).getDay() + 7) % 7;
+    let t = at(startOfDay(now) + ahead * DAY + 3_600_000);
+    if (t <= now) t = at(startOfDay(now) + 7 * DAY + 3_600_000);
+    return t;
+  }
+  const cal = parseCalendarDate(day, fmt);
+  if (cal == null || Number.isNaN(cal)) throw bad();
+  let t = at(cal);
+  // "05/01" typed in December means next January.
+  if (!/\d{4}/.test(day) && t < startOfDay(now)) {
+    const d = new Date(cal);
+    d.setFullYear(d.getFullYear() + 1);
+    t = at(d.getTime());
+  }
+  return t;
+}
+
+/** "in 3h 20m" / "2d 04h" style compact span, for countdowns. */
+export function formatSpan(ms) {
+  const min = Math.floor(Math.abs(ms) / 60_000);
+  const d = Math.floor(min / 1440);
+  const h = Math.floor((min % 1440) / 60);
+  const m = min % 60;
+  if (!min && ms) return '<1m';
+  if (d) return `${d}d ${pad2(h)}h`;
+  if (h) return `${h}h ${pad2(m)}m`;
+  return `${m}m`;
+}
+
+/** "09:00-18:00" → { start, end } in minutes after midnight. */
+export function parseWorkHours(spec) {
+  const m = String(spec ?? '').trim().match(/^(\d{1,2}):(\d{2})\s*-\s*(\d{1,2}):(\d{2})$/);
+  const start = m && +m[1] * 60 + +m[2];
+  const end = m && +m[3] * 60 + +m[4];
+  if (!m || +m[2] > 59 || +m[4] > 59 || end > 24 * 60 || start >= end) {
+    throw new InputError(`Invalid work hours "${spec}". Use a range within one day, like 09:00-18:00`);
+  }
+  return { start, end };
+}
+
+/** Working time between two moments: all of it, or only the work hours of each day. */
+export function workTime(from, to, spec) {
+  if (to <= from) return 0;
+  if (!spec) return to - from;
+  const { start, end } = parseWorkHours(spec);
+  let total = 0;
+  for (let day = startOfDay(from); day < to; day = startOfDay(day + DAY + 3_600_000)) {
+    const d = new Date(day);
+    const a = new Date(d.getFullYear(), d.getMonth(), d.getDate(), 0, start).getTime();
+    const b = new Date(d.getFullYear(), d.getMonth(), d.getDate(), 0, end).getTime();
+    total += Math.max(0, Math.min(b, to) - Math.max(a, from));
+  }
+  return total;
+}

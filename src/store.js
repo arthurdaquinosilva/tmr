@@ -12,6 +12,7 @@ export const DEFAULT_CONFIG = {
   currency: '$',
   round: '', // round each task's total up in reports, e.g. 15m
   threshold: '', // durations at or above this are highlighted, e.g. 8h
+  workHours: '', // deadline forecasts only count these hours of each day, e.g. 09:00-18:00
   color: 'auto', // auto | always | never
 };
 
@@ -70,6 +71,8 @@ function normalizeTask(mapKey, raw, file) {
     createdAt: validDate(raw.createdAt) ? raw.createdAt : (sessions[0]?.start ?? adjustments[0]?.at ?? new Date().toISOString()),
     // A finished task can't have a running session.
     finishedAt: validDate(raw.finishedAt) && !(sessions.length && !sessions.at(-1).end) ? raw.finishedAt : null,
+    due: validDate(raw.due) ? raw.due : null,
+    estimate: Number.isFinite(raw.estimate) && raw.estimate > 0 ? raw.estimate : null,
     sessions,
     adjustments,
   };

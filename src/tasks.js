@@ -1,5 +1,6 @@
 // Task model. A task is plain JSON:
-// { key, description, createdAt, finishedAt, sessions: [{start, end?}], adjustments: [{ms, at, note}] }
+// { key, description, createdAt, finishedAt, due, estimate, sessions: [{start, end?}], adjustments: [{ms, at, note}] }
+// due is an ISO date or null; estimate is how much work the task needs, in ms, or null.
 // Status is derived, never stored, so it can't drift out of sync with the data.
 
 import { formatDuration, formatTime } from './time.js';
@@ -16,7 +17,7 @@ const ms = (d) => new Date(d).getTime();
 const iso = (t) => new Date(t).toISOString();
 
 export function createTask(key, now) {
-  return { id: null, key, description: '', createdAt: iso(now), finishedAt: null, sessions: [], adjustments: [] };
+  return { id: null, key, description: '', createdAt: iso(now), finishedAt: null, due: null, estimate: null, sessions: [], adjustments: [] };
 }
 
 export function openSession(task) {
@@ -151,3 +152,61 @@ export function lastActivity(task, now) {
   if (task.finishedAt) times.push(ms(task.finishedAt));
   return Math.max(...times);
 }
+
+// ───────────────────────── deadlines ─────────────────────────
+
+/**
+ * Will each task make its deadline? Unfinished tasks with a deadline are worked
+ * one at a time, earliest deadline first, starting now; each needs what is left
+ * of its estimate (tasks without an estimate add nothing). `available(from, to)`
+ * says how much working time lies between two moments (all of it by default).
+ *
+ * Returns a Map task → forecast, only for tasks with a deadline or an estimate:
+ *   { state, due, estimate, tracked, remaining, over, left, slack, late }
+ * state: on-track | at-risk | overdue | open (deadline, no estimate) |
+ *        no-due (estimate only) | on-time | late (finished) | done (finished, no deadline)
+ * slack: working time to spare before the deadline (negative = that much short).
+ */
+export function forecast(tasks, now, available = (a, b) => Math.max(0, b - a)) {
+  const out = new Map();
+  const queue = [];
+  for (const t of tasks) {
+    const due = t.due ? ms(t.due) : null;
+    const estimate = t.estimate ?? null;
+    if (due == null && estimate == null) continue;
+    const tracked = totalMs(t, now);
+    const f = {
+      state: null,
+      due,
+      estimate,
+      tracked,
+      remaining: estimate != null ? Math.max(0, estimate - tracked) : null,
+      over: estimate != null ? Math.max(0, tracked - estimate) : 0,
+      left: due != null ? due - now : null,
+      slack: null,
+      late: null,
+    };
+    out.set(t, f);
+    if (t.finishedAt) {
+      if (due == null) f.state = 'done';
+      else {
+        f.late = ms(t.finishedAt) - due;
+        f.state = f.late > 0 ? 'late' : 'on-time';
+      }
+    } else if (due == null) f.state = 'no-due';
+    else queue.push(f);
+  }
+  queue.sort((a, b) => a.due - b.due);
+  let work = 0;
+  for (const f of queue) {
+    work += f.remaining ?? 0;
+    f.slack = available(now, f.due) - work;
+    if (f.due <= now) f.state = 'overdue';
+    else if (f.slack < 0) f.state = 'at-risk';
+    else f.state = f.estimate == null ? 'open' : 'on-track';
+  }
+  return out;
+}
+
+/** States that mean a deadline is missed or about to be. */
+export const BEHIND = ['at-risk', 'overdue'];

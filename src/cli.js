@@ -9,6 +9,11 @@ import { c, fail, pad, setColor } from './ui.js';
 
 const pkg = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
 
+const PLAN_OPTIONS = {
+  due: { type: 'string', arg: '<when>', desc: 'Deadline: 18:00, tomorrow, "fri 18:00", "05/12 18:00", 3d (from now)' },
+  estimate: { type: 'string', arg: '<dur>', desc: 'How much work it needs, e.g. 6h' },
+};
+
 const AT = { type: 'string', short: 'a', arg: '<time>', desc: 'When it happened: 10:30, 15m (= 15 min ago), "2026-11-21 10:30"' };
 const FILTERS = {
   status: { type: 'string', short: 's', arg: '<list>', desc: 'Only these statuses: running,paused,idle,finished' },
@@ -47,16 +52,18 @@ export const COMMANDS = [
       at: AT,
       exclusive: { type: 'boolean', short: 'x', desc: 'Pause every other running task first' },
       all: { type: 'boolean', short: 'A', desc: 'Start every paused and idle task (finished ones stay finished)' },
+      ...PLAN_OPTIONS,
     },
     run: cmd.start,
-    examples: ['tmr start "Database Task" "index tuning"', 'tmr s api --at 9:15', 'tmr s api -x', 'tmr start --all'],
+    examples: ['tmr start "Database Task" "index tuning"', 'tmr s api --at 9:15', 'tmr s api -x', 'tmr start --all', 'tmr s api --due "fri 18:00" --estimate 6h'],
   },
   {
     group: 'Tracking',
     name: 'new', aliases: ['create', 'n'], args: '<task> [description...]',
     summary: 'Create a task without starting it (it stays idle)',
+    options: PLAN_OPTIONS,
     min: 1, run: cmd.create,
-    examples: ['tmr new "Database Task" "index tuning"', 'tmr n api && tmr start api'],
+    examples: ['tmr new "Database Task" "index tuning"', 'tmr n api && tmr start api', 'tmr n api --due "05/12 18:00" --estimate 6h'],
   },
   {
     group: 'Tracking',
@@ -141,6 +148,23 @@ export const COMMANDS = [
     },
     max: 1, run: cmd.exportTasks, readOnly: true,
     examples: ['tmr export -f md --week', 'tmr e -f md --today -o today.md', 'tmr e -f md --since month --rate 80 --round 15m', 'tmr e -f csv -o hours.csv'],
+  },
+  // Planning
+  {
+    group: 'Planning',
+    name: 'due', aliases: ['deadline'], args: '<task> [when...]',
+    summary: 'Show or set the deadline of a task (the report forecasts if you\'ll make it)',
+    options: { clear: { type: 'boolean', desc: 'Remove the deadline' } },
+    min: 1, run: cmd.due,
+    examples: ['tmr due api "05/12 18:00"', 'tmr due t3 fri 18:00', 'tmr due api tomorrow', 'tmr due api 3d', 'tmr due api --clear'],
+  },
+  {
+    group: 'Planning',
+    name: 'estimate', aliases: ['est'], args: '<task> [time]',
+    summary: 'Show or set how much work a task needs, e.g. 6h',
+    options: { clear: { type: 'boolean', desc: 'Remove the estimate' } },
+    min: 1, run: cmd.estimate,
+    examples: ['tmr estimate api 6h', 'tmr est t3 1h30m', 'tmr est api --clear'],
   },
   // Editing
   {
@@ -233,7 +257,7 @@ function mainHelp() {
     '',
     `${c.bold('Usage:')} tmr <command> [options]      ${c.dim('(no command = status)')}`,
   ];
-  for (const group of ['Tracking', 'Reports', 'Editing', 'Setup']) {
+  for (const group of ['Tracking', 'Reports', 'Planning', 'Editing', 'Setup']) {
     out.push('', c.bold(group));
     for (const cm of visible.filter((x) => x.group === group)) {
       out.push(`  ${pad(c.cyan(signature(cm)), w)}  ${cm.summary}`);

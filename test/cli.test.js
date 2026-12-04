@@ -503,9 +503,9 @@ test('log and exports show when a task first started and was last paused', () =>
   assert.equal(json.find((t) => t.key === 'idle-one').firstStart, null);
 
   const csv = run('export', '-f', 'csv').out.trim().split('\n');
-  assert.equal(csv[0], 'task,status,description,first_activity,last_activity,seconds,duration,id,first_start,last_pause');
+  assert.equal(csv[0], 'task,status,description,first_activity,last_activity,seconds,duration,id,first_start,last_pause,due,estimate_seconds,forecast');
   const apiLine = csv.find((l) => l.startsWith('api,'));
-  assert.ok(apiLine.endsWith(`,t2,${api.sessions[0].start},${api.sessions[0].end}`));
+  assert.ok(apiLine.endsWith(`,t2,${api.sessions[0].start},${api.sessions[0].end},,,`));
 });
 
 test('markdown export has ids, the threshold flag, and optional rate/round', () => {
@@ -565,4 +565,60 @@ test('report draws a line between unfinished and finished tasks', () => {
 
   assert.equal(separators(run('report', '--sort', 'name').out), 1); // mixed order: no line
   assert.equal(separators(run('report', '-s', 'running').out), 1); // nothing finished shown: no line
+});
+
+test('deadlines and estimates forecast whether tasks fit, earliest deadline first', () => {
+  const { run, db } = setup();
+  const later = (h) => new Date(Date.now() + h * 3_600_000);
+  const at = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+
+  assert.match(run('new', 'api', '--due', at(later(5)), '--estimate', '3h').out, /Forecast: on track · 1h 5\dm spare/);
+  // 3h of api comes first, so docs (4h, due in 6h) is short by about 1h.
+  assert.match(run('new', 'docs', '--due', at(later(6)), '--estimate', '4h').out, /⚑ (59m|1h 00m) short/);
+  const t = Object.values(db().tasks).find((x) => x.key === 'docs');
+  assert.equal(t.estimate, 4 * 3_600_000);
+  assert.ok(t.due);
+
+  run('add', 'api', '90m'); // only 1h30m of api left: docs fits now
+  assert.match(run('due', 'docs').out, /on track/);
+
+  run('new', 'bug');
+  assert.match(run('due', 'bug', '2h').out, /due .* \(in (1h 59m|2h 00m)\)[\s\S]*no estimate[\s\S]*tmr estimate t3/);
+  run('start', 'late');
+  run('due', 'late', at(new Date(Date.now() - 3_600_000)));
+  run('estimate', 'late', '30m');
+
+  const r = run('report').out;
+  assert.match(r, /Estimate │\s+Due\s+│ Forecast/);
+  assert.match(r, /late\s+│.*│\s+30m 00s │ .* │ ⚑ overdue (59m|1h 00m)/);
+  assert.match(r, /⚑ \d deadlines? at risk/);
+  assert.match(run().out, /due .* · ⚑ overdue/); // status
+  assert.match(run('log', 'api').out, /estimate 3h 00m \(1h 30m to go\) · on track/);
+
+  const json = JSON.parse(run('export').out);
+  assert.equal(json.find((x) => x.key === 'late').forecast, 'overdue');
+  assert.equal(json.find((x) => x.key === 'api').estimateSeconds, 3 * 3600);
+  assert.equal(JSON.parse(run('st', '--json').out).tasks[0].forecast, 'overdue');
+  assert.match(run('export', '-f', 'md').out, /\| Estimate \| Due \| Forecast \|/);
+
+  run('due', 'late', '--clear');
+  run('est', 'late', '--clear');
+  assert.equal(Object.values(db().tasks).find((x) => x.key === 'late').due, null);
+  assert.doesNotMatch(run('report', 'late').out, /Forecast/); // no planned task shown, no columns
+
+  assert.equal(run('due', 'api', 'banana').code, 1);
+  assert.equal(run('est', 'api', '0').code, 1);
+  assert.equal(run('new', 'x', '--due', 'nope').code, 1);
+  assert.equal(Object.values(db().tasks).some((x) => x.key === 'x'), false);
+});
+
+test('workHours limits the time a forecast counts', () => {
+  const { run } = setup();
+  run('config', 'workHours', '9:00-18:00');
+  assert.match(run('config', 'workHours').out, /09:00-18:00/);
+  assert.equal(run('config', 'workHours', '18:00-9:00').code, 1);
+  run('new', 'api', '--due', '3d', '--estimate', '30h'); // 72h away, but at most 27 working hours
+  assert.match(run('report').out, /⚑ .* short[\s\S]*forecast counts 09:00-18:00 each day/);
+  run('config', 'workHours', '--unset');
+  assert.match(run('report').out, /on track/);
 });

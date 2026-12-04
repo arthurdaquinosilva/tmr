@@ -3,6 +3,15 @@
 All notable changes to this project are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project uses [Semantic Versioning](https://semver.org/).
 
+## [1.10.0] - 2026-12-04
+
+### Added
+
+- Deadlines and estimates. `tmr due <task> <when>` sets a deadline (`18:00`, `tomorrow`, `"fri 18:00"`, `"05/12 18:00"`, `2026-12-05`, `3d` from now). `tmr estimate <task> <time>` sets how much work the task needs. `tmr new` and `tmr start` take `--due` and `--estimate` too.
+- A forecast tells you whether each task will make its deadline: `on track · 3h spare`, `⚑ 1h short`, `⚑ overdue 2h`, or `done on time` / `done 1h late`. It assumes you work on one task at a time, earliest deadline first, from now. `report` gets Estimate, Due and Forecast columns once any task has a deadline or an estimate, and a footer counting the deadlines at risk. `status` and `log` show the forecast too.
+- `tmr config workHours 09:00-18:00` makes the forecast count only those hours of each day.
+- Exports gain `due`, `estimateSeconds`, `remainingSeconds`, `forecast` and `slackSeconds` in json, `due`, `estimate_seconds` and `forecast` at the end of csv, and the three columns in md. `status --json` gains `due`, `estimateSeconds`, `forecast` and `slackSeconds`.
+
 ## [1.9.0] - 2026-12-04
 
 ### Added
