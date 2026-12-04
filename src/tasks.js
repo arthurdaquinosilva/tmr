@@ -157,17 +157,19 @@ export function lastActivity(task, now) {
 // ───────────────────────── deadlines ─────────────────────────
 
 /**
- * Will each task make its deadline? Unfinished tasks with a deadline are worked
- * one at a time, earliest deadline first, starting now; each needs what is
- * missing to reach its target (tasks without a target add nothing).
+ * Will each task make its deadline? Unfinished tasks with a deadline still ahead
+ * are worked one at a time, earliest deadline first, starting now; each needs
+ * what is missing to reach its target (tasks without a target add nothing).
+ * Overdue tasks are only flagged: their work doesn't count against later ones.
  * `available(from, to)` says how much working time lies between two moments
  * (all of it by default); `target(task)` gives the hours a task should get, or null.
  *
  * Returns a Map task → forecast, only for tasks with a deadline or a target:
- *   { state, due, target, tracked, remaining, over, left, slack, late }
+ *   { state, due, target, tracked, remaining, over, left, available, before, slack, late }
  * state: on-track | at-risk | overdue | open (deadline, no target) |
  *        no-due (target only) | on-time | late (finished) | done (finished, no deadline)
- * slack: working time to spare before the deadline (negative = that much short).
+ * available: working time until the deadline; before: work of the tasks due earlier.
+ * slack: available - before - remaining (negative = that much short).
  */
 export function forecast(tasks, now, available = (a, b) => Math.max(0, b - a), target = (t) => t.estimate ?? null) {
   const out = new Map();
@@ -185,6 +187,8 @@ export function forecast(tasks, now, available = (a, b) => Math.max(0, b - a), t
       remaining: goal != null ? Math.max(0, goal - tracked) : null,
       over: goal != null ? Math.max(0, tracked - goal) : 0,
       left: due != null ? due - now : null,
+      available: null,
+      before: null,
       slack: null,
       late: null,
     };
@@ -201,11 +205,18 @@ export function forecast(tasks, now, available = (a, b) => Math.max(0, b - a), t
   queue.sort((a, b) => a.due - b.due);
   let work = 0;
   for (const f of queue) {
+    // An overdue task is flagged on its own; its work doesn't push back every later deadline.
+    if (f.due <= now) {
+      f.state = 'overdue';
+      continue;
+    }
+    f.before = work;
     work += f.remaining ?? 0;
-    f.slack = available(now, f.due) - work;
-    if (f.due <= now) f.state = 'overdue';
-    else if (f.slack < 0) f.state = 'at-risk';
-    else f.state = f.target == null ? 'open' : 'on-track';
+    f.available = available(now, f.due);
+    f.slack = f.available - work;
+    if (f.target == null) f.state = f.slack < 0 ? 'at-risk' : 'open';
+    else if (f.remaining === 0) f.state = 'on-track'; // nothing left to do: it fits whatever comes first
+    else f.state = f.slack < 0 ? 'at-risk' : 'on-track';
   }
   return out;
 }

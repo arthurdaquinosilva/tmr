@@ -3,6 +3,21 @@
 All notable changes to this project are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project uses [Semantic Versioning](https://semver.org/).
 
+## [1.13.0] - 2026-12-04
+
+### Changed
+
+- The forecast is easier to read. The report has a new **Left** column: the time until the deadline (working time when `workHours` is set). Forecast is now a short verdict: `✔ fits`, `⚑ won't fit (1h short)`, `⚑ won't fit: tasks due first need 6h` (it would fit alone, but earlier deadlines take the time), or `⚑ overdue 2h`. `status`, `log`, `due` and the forecast lines show the numbers behind it: `6h 00m missing · 5h 00m left · ⚑ won't fit (1h 00m short)`.
+
+### Fixed
+
+- A task that already reached its target could show as not fitting because of the tasks due before it. It needs no more time, so it now always fits.
+- An overdue task's missing hours were counted against every later deadline, which could flag every task at once. Overdue tasks are now only flagged themselves.
+
+### Added
+
+- JSON exports and `status --json` gain `leftSeconds`. The markdown export gets the Left column.
+
 ## [1.12.0] - 2026-12-04
 
 ### Changed

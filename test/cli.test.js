@@ -574,34 +574,34 @@ test('deadlines and targets forecast whether tasks fit, earliest deadline first'
   const later = (h) => new Date(Date.now() + h * 3_600_000);
   const at = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
 
-  assert.match(run('new', 'api', '--due', at(later(5)), '--target', '3h').out, /Forecast: on track · 1h 5\dm spare/);
+  assert.match(run('new', 'api', '--due', at(later(5)), '--target', '3h').out, /Forecast: 3h 00m missing · 4h 5\dm left · ✔ fits/);
   // 3h of api comes first, so docs (4h, due in 6h) is short by about 1h.
-  assert.match(run('new', 'docs', '--due', at(later(6)), '--estimate', '4h') /* older flag name still works */.out, /⚑ (59m|1h 00m) short/);
+  assert.match(run('new', 'docs', '--due', at(later(6)), '--estimate', '4h') /* older flag name still works */.out, /⚑ won't fit: tasks due first need 3h 00m/);
   const t = Object.values(db().tasks).find((x) => x.key === 'docs');
   assert.equal(t.estimate, 4 * 3_600_000);
   assert.ok(t.due);
 
   run('add', 'api', '90m'); // only 1h30m of api left: docs fits now
-  assert.match(run('due', 'docs').out, /on track/);
+  assert.match(run('due', 'docs').out, /✔ fits/);
 
   run('new', 'bug');
-  assert.match(run('due', 'bug', '2h').out, /due .* \(in (1h 59m|2h 00m)\)[\s\S]*no target[\s\S]*tmr target t3/);
+  assert.match(run('due', 'bug', '2h').out, /due .* \(in (1h 59m|2h 00m)\)[\s\S]*(1h 59m|2h 00m) left · no target[\s\S]*tmr target t3/);
   run('start', 'late');
   run('due', 'late', at(new Date(Date.now() - 3_600_000)));
   run('target', 'late', '30m');
 
   const r = run('report').out;
-  assert.match(r, /Missing │\s+Due\s+│ Forecast/);
-  assert.match(r, /late\s+│.*│\s+(29m 5\ds|30m 00s) of 30m │ .* │ ⚑ overdue (59m|1h 00m)/);
+  assert.match(r, /Missing │\s+Due\s+│\s+Left │ Forecast/);
+  assert.match(r, /late\s+│.*│\s+(29m 5\ds|30m 00s) of 30m │ .* │\s+— │ ⚑ overdue (59m|1h 00m)/);
   assert.match(r, /⚑ \d deadlines? at risk/);
   assert.match(run().out, /due .* · ⚑ overdue/); // status
-  assert.match(run('log', 'api').out, /target 3h 00m · 1h 30m missing · on track/);
+  assert.match(run('log', 'api').out, /target 3h 00m · 1h 30m missing · \d+h \d\dm left · ✔ fits/);
 
   const json = JSON.parse(run('export').out);
   assert.equal(json.find((x) => x.key === 'late').forecast, 'overdue');
   assert.equal(json.find((x) => x.key === 'api').estimateSeconds, 3 * 3600);
   assert.equal(JSON.parse(run('st', '--json').out).tasks[0].forecast, 'overdue');
-  assert.match(run('export', '-f', 'md').out, /\| Missing \| Due \| Forecast \|/);
+  assert.match(run('export', '-f', 'md').out, /\| Missing \| Due \| Left \| Forecast \|/);
 
   run('due', 'late', '--clear');
   run('est', 'late', '--clear');
@@ -620,9 +620,9 @@ test('workHours limits the time a forecast counts', () => {
   assert.match(run('config', 'workHours').out, /09:00-18:00/);
   assert.equal(run('config', 'workHours', '18:00-9:00').code, 1);
   run('new', 'api', '--due', '3d', '--target', '30h'); // 72h away, but at most 27 working hours
-  assert.match(run('report').out, /⚑ .* short[\s\S]*forecast counts 09:00-18:00 each day/);
+  assert.match(run('report').out, /⚑ won't fit \(.* short\)[\s\S]*Left counts 09:00-18:00 each day/);
   run('config', 'workHours', '--unset');
-  assert.match(run('report').out, /on track/);
+  assert.match(run('report').out, /✔ fits/);
 });
 
 test('due / target --all set every unfinished task; no task lists them', () => {
@@ -646,7 +646,7 @@ test('due / target --all set every unfinished task; no task lists them', () => {
   assert.equal(Object.values(db().tasks).find((t) => t.key === 'b').estimate, null);
 
   const list = run('due').out;
-  assert.match(list, /t1\s+a\s+.*2h 00m missing\s+on track/);
+  assert.match(list, /t1\s+a\s+.*2h 00m missing\s+\d+h \d\dm left\s+✔ fits/);
   assert.match(list, /t2\s+b\s+.*no target/);
 
   assert.equal(run('due', '-A', 'banana').code, 1); // bad input changes nothing
@@ -669,7 +669,7 @@ test('the threshold is the target of every task; target overrides it for one', (
   let r = run('report').out;
   assert.match(r, /api\s+│.*│\s+05h 00m 00s │\s+3h 00m │/); // 8h - 5h
   assert.match(r, /done\s+│.*│ 09h 00m 00s ⚑ │\s+✔ reached │/);
-  assert.match(r, /big\s+│.*│\s+5h 00m │ .* │ on track · \d+h \d\dm spare/); // the forecast uses the 5h missing
+  assert.match(r, /big\s+│.*│\s+5h 00m │ .* │\s+(19h 59m|20h 00m) │ ✔ fits/); // the forecast uses the 5h missing
   assert.match(r, /target 8h per task/);
 
   assert.match(run('target', 'big', '12h').out, /own target 12h 00m · tracked 3h 00m · missing 9h 00m of 12h/);
@@ -683,4 +683,27 @@ test('the threshold is the target of every task; target overrides it for one', (
   r = run('report').out;
   assert.doesNotMatch(r, /Missing/); // no target anywhere: no column
   assert.match(r, /Forecast/); // big still has a deadline
+});
+
+test('forecast: Left column, why a task will not fit, done and overdue tasks never block others', () => {
+  const { run } = setup();
+  run('config', 'threshold', '8h');
+  run('new', 'docs', '--due', '2h');
+  run('add', 'docs', '8h30m'); // target reached: needs no more time
+  run('new', 'api', '--due', '5h');
+  run('add', 'api', '2h'); // 6h missing, 5h left: 1h short on its own
+  run('new', 'web', '--due', '6h', '--target', '2h'); // fits alone, but api comes first
+  run('new', 'big', '--due', '20h', '--target', '12h');
+  run('add', 'big', '3h'); // 6h + 2h + 9h = 17h < 20h
+  run('start', 'late');
+  const d = new Date(Date.now() - 2 * 3_600_000); // a deadline 2h ago
+  run('due', 'late', `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`);
+
+  const r = run('report').out;
+  assert.match(r, /docs\s+│.*│\s+(1h 59m|2h 00m) │ ✔ fits/);
+  assert.match(r, /api\s+│.*│\s+(4h 59m|5h 00m) │ ⚑ won't fit \((59m|1h 00m) short\)/);
+  assert.match(r, /web\s+│.*│\s+(5h 59m|6h 00m) │ ⚑ won't fit: tasks due first need 6h 00m/);
+  assert.match(r, /big\s+│.*│ ✔ fits/); // the overdue task's 8h doesn't count against it
+  assert.match(r, /late\s+│.*│\s+— │ ⚑ overdue/);
+  assert.match(r, /⚑ 3 deadlines at risk/);
 });

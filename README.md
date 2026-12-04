@@ -24,8 +24,8 @@ It has no dependencies and needs Node ≥ 22.
 From a release (pick any version on the [releases page](https://github.com/arthurdaquinosilva/tmr/releases)):
 
 ```sh
-gh release download v1.12.0 -R arthurdaquinosilva/tmr -p '*.tgz' -D /tmp
-npm install -g /tmp/tmr-1.12.0.tgz
+gh release download v1.13.0 -R arthurdaquinosilva/tmr -p '*.tgz' -D /tmp
+npm install -g /tmp/tmr-1.13.0.tgz
 ```
 
 From a clone (handy if you want to hack on it, since `git pull` updates the command):
@@ -112,19 +112,29 @@ tmr due -A --clear             # clear every deadline (tmr undo reverts it)
 tmr due                        # list deadlines, missing hours and forecasts
 ```
 
-A date without a time means the end of that day (23:59). Once tasks have a target, `tmr report` gets a **Missing** column: the target minus the time tracked, `✔ reached` once it's done, and `9h 00m of 12h` for a task with its own target. Durations that reach the target get `⚑`. Tasks with a deadline add **Due** and **Forecast** columns, and `tmr st` shows the forecast next to the task:
+A date without a time means the end of that day (23:59). Once tasks have a target, `tmr report` gets a **Missing** column: the target minus the time tracked, `✔ reached` once it's done, and `9h 00m of 12h` for a task with its own target. Durations that reach the target get `⚑`. Tasks with a deadline add **Due**, **Left** (time until the deadline) and **Forecast** columns:
+
+```
+Task │ Missing │     Due     │    Left │ Forecast
+Docs │ ✔ reached │ 04/12 22:30 │  2h 00m │ ✔ fits
+API  │  6h 00m │ 05/12 01:30 │  5h 00m │ ⚑ won't fit (1h 00m short)
+Web  │  2h 00m │ 05/12 02:30 │  6h 00m │ ⚑ won't fit: tasks due first need 6h 00m
+Big  │  9h 00m │ 05/12 16:30 │ 20h 00m │ ✔ fits
+Late │  8h 00m │ 04/12 18:30 │       — │ ⚑ overdue 2h 00m
+```
 
 | Forecast | Meaning |
 | --- | --- |
-| `on track · 3h 20m spare` | the missing hours fit, with that much time to spare |
-| `⚑ 1h 40m short` | they won't fit: you need that much more time |
-| `⚑ overdue 2h 05m` | the deadline passed and the task isn't finished |
-| `5h 10m left · no target` | a countdown; set a threshold or a target to get a forecast |
+| `✔ fits` | the missing hours fit in the time left, after the tasks due before it |
+| `⚑ won't fit (1h short)` | you need that much more time than you have |
+| `⚑ won't fit: tasks due first need 6h` | it would fit alone, but tasks due earlier take that time first |
+| `⚑ overdue 2h` | the deadline passed and the task isn't finished |
+| `no target` | set a threshold or a target to get a forecast |
 | `done on time` / `done 1h late` | finished tasks, compared with their deadline |
 
-The forecast assumes you work on one task at a time, earliest deadline first, starting now, and each task needs its missing hours. So three tasks due tomorrow that each fit on their own can still be `⚑ short` together. The report footer counts the deadlines at risk.
+The forecast assumes you work on one task at a time, earliest deadline first, starting now. That's why Web above doesn't fit: API is due first and needs 6h of its 6h left. A task with nothing missing always fits, and an overdue task is only flagged, so its hours don't count against later deadlines. `tmr st`, `tmr log` and `tmr due` show the same numbers (`6h 00m missing · 5h 00m left · ⚑ won't fit (1h 00m short)`), and the report footer counts the deadlines at risk.
 
-By default every hour until the deadline counts, nights included. To count only your working hours, set them: `tmr config workHours 09:00-18:00`.
+By default every hour until the deadline counts, nights included. To count only your working hours, set them: `tmr config workHours 09:00-18:00`. Left then shows working time.
 
 ## Editing
 

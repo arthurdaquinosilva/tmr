@@ -204,16 +204,20 @@ function missingText(task, ctx, { plain = false } = {}) {
   return plain ? `${short(left)}${own}` : short(left) + c.dim(own);
 }
 
-/** "on track · 3h 20m spare", "⚑ 2h 05m short", "⚑ overdue 1h 10m", "done on time"… */
+/** The verdict: "✔ fits", "⚑ won't fit (1h short)", "⚑ won't fit: tasks due first need 6h", "⚑ overdue 2h"… */
 function forecastText(f, { plain = false } = {}) {
   const paint = (fn, s) => (plain ? s : fn(s));
   switch (f.state) {
     case 'on-track':
-      return paint(c.green, `on track · ${formatSpan(f.slack)} spare`);
+      return paint(c.green, '✔ fits');
     case 'open':
-      return `${formatSpan(f.left)} left ${paint(c.dim, '· no target')}`;
+      return paint(c.dim, 'no target');
     case 'at-risk':
-      return paint(c.red, `⚑ ${formatSpan(-f.slack)} short`);
+      // It would fit on its own: the tasks due before it are what take the time.
+      if (f.before > 0 && f.available - (f.remaining ?? 0) >= 0) {
+        return paint(c.red, `⚑ won't fit: tasks due first need ${formatSpan(f.before)}`);
+      }
+      return paint(c.red, `⚑ won't fit (${formatSpan(-f.slack)} short)`);
     case 'overdue':
       return paint(c.red, `⚑ overdue ${formatSpan(-f.left)}`);
     case 'on-time':
@@ -222,11 +226,26 @@ function forecastText(f, { plain = false } = {}) {
       return paint(c.yellow, `done ${formatSpan(f.late)} late`);
     case 'no-due':
       return f.remaining ? `${short(f.remaining)} missing` : paint(c.green, '✔ target reached');
-    case 'done':
-      return '';
     default:
       return '';
   }
+}
+
+/** Time left before the deadline (working time when workHours is set); — when finished or none. */
+function leftText(f, { plain = false } = {}) {
+  if (!f || f.available == null || f.state === 'overdue') return plain ? '—' : c.dim('—');
+  return formatSpan(f.available);
+}
+
+/** One line with the numbers behind a verdict: "9h 00m missing · 20h 00m left · ✔ fits". */
+function planSummary(f) {
+  const parts = [];
+  if (f.target != null && f.due != null && !['on-time', 'late'].includes(f.state)) {
+    parts.push(f.remaining ? `${short(f.remaining)} missing` : 'target reached');
+  }
+  if (f.available != null && f.state !== 'overdue') parts.push(`${formatSpan(f.available)} left`);
+  const verdict = forecastText(f);
+  return parts.length ? `${c.dim(parts.join(' · ') + ' ·')} ${verdict}` : verdict;
 }
 
 /** The ⚑ note for footers: how many unfinished tasks will miss (or missed) their deadline. */
@@ -237,7 +256,7 @@ function behindNote(forecasts) {
 
 function planNotes(forecasts, cfg) {
   const behind = behindNote(forecasts);
-  return [behind && c.red(behind), cfg.workHours && c.dim(`forecast counts ${cfg.workHours} each day`)].filter(Boolean);
+  return [behind && c.red(behind), cfg.workHours && c.dim(`Left counts ${cfg.workHours} each day`)].filter(Boolean);
 }
 
 /** Apply --due / --estimate given to new or start. */
@@ -256,7 +275,7 @@ function parseEstimate(text) {
 
 function planLine(ctx, task) {
   const f = plan(ctx).get(task);
-  const text = f && forecastText(f);
+  const text = f && planSummary(f);
   return text ? `  ${c.dim('Forecast:')} ${text}` : '';
 }
 
@@ -478,7 +497,7 @@ function renderStatus(ctx) {
       }
       const desc = t.description ? '  ' + c.dim(truncate(t.description, 40)) : '';
       const f = forecasts.get(t);
-      const ftext = f ? forecastText(f) : '';
+      const ftext = f ? planSummary(f) : '';
       const due = ftext ? `  ${f.due != null ? c.dim(`due ${stamp(f.due, ctx.db.config)} · `) : ''}${ftext}` : '';
       lines.push(`  ${pad(c.dim(tid(t)), idW, 'right')}  ${pad(statusBadge(st), 10)}  ${pad(c.bold(truncate(t.key, nameW)), nameW)}  ${pad(detail, 24)}  ${durShown(T.totalMs(t, now), ctx.db.config, { task: t })}${due}${desc}`);
     }
@@ -523,6 +542,7 @@ function statusJson(ctx) {
         targetSeconds: f?.target != null ? secs(f.target) : null,
         missingSeconds: f?.remaining != null ? secs(f.remaining) : null,
         forecast: f?.state ?? null,
+        leftSeconds: f?.available != null ? secs(f.available) : null,
         slackSeconds: f?.slack != null ? secs(f.slack) : null,
       };
     }),
@@ -630,7 +650,7 @@ function renderReport(ctx) {
   const targeted = tasks.some((t) => targetMs(t, cfg));
   const dated = tasks.some((t) => t.due);
   if (targeted) columns.push({ header: 'Missing', align: 'right' });
-  if (dated) columns.push({ header: 'Due', align: 'center' }, { header: 'Forecast' });
+  if (dated) columns.push({ header: 'Due', align: 'center' }, { header: 'Left', align: 'right' }, { header: 'Forecast' });
 
   let total = 0;
   const rows = tasks.map((t) => {
@@ -651,7 +671,7 @@ function renderReport(ctx) {
     if (targeted) row.push(missingText(t, ctx));
     if (dated) {
       const f = forecasts.get(t);
-      row.push(stamp(t.due ? new Date(t.due).getTime() : null, cfg), t.due && f ? forecastText(f) : c.dim('—'));
+      row.push(stamp(t.due ? new Date(t.due).getTime() : null, cfg), leftText(t.due && f), t.due && f ? forecastText(f) : c.dim('—'));
     }
     return row;
   });
@@ -709,7 +729,7 @@ function renderLog(ctx) {
       f.target && `target ${short(f.target)}${task.estimate ? '' : ' (threshold)'}`,
       f.target && (f.remaining ? `${short(f.remaining)} missing` : 'target reached'),
     ].filter(Boolean);
-    const ftext = task.due ? forecastText(f) : '';
+    const ftext = task.due ? [f.available != null && f.state !== 'overdue' && `${formatSpan(f.available)} left`, forecastText(f)].filter(Boolean).join(c.dim(' · ')) : '';
     lines.push(c.dim(parts.join(' · ')) + (ftext ? ` ${c.dim('·')} ${ftext}` : ''));
   }
   lines.push('');
@@ -784,6 +804,7 @@ function exportRows(tasks, ctx, range, { rate, round }) {
       targetSeconds: secs(f?.target ?? null),
       remainingSeconds: secs(f?.remaining ?? null),
       forecast: f?.state ?? null,
+      leftSeconds: secs(f?.available ?? null),
       slackSeconds: secs(f?.slack ?? null),
     };
     if (rate) row.amount = Math.round((ms / 3_600_000) * rate * 100) / 100;
@@ -825,18 +846,18 @@ export function exportTasks(ctx) {
     const dated = tasks.some((t) => t.due);
     const forecasts = dated ? plan(ctx) : new Map();
     if (targeted) head.push('Missing'), align.push('---:');
-    if (dated) head.push('Due', 'Forecast'), align.push(':---:', '---');
+    if (dated) head.push('Due', 'Left', 'Forecast'), align.push(':---:', '---:', '---');
     const line = (cells) => `| ${cells.join(' | ')} |`;
     const totalRow = ['', '', '', '', '', '**Total**', `**${dur(total)}**`];
     if (bill.rate) totalRow.push(`**${money((total / 3_600_000) * bill.rate, cfg)}**`);
     if (targeted) totalRow.push('');
-    if (dated) totalRow.push('', '');
+    if (dated) totalRow.push('', '', '');
     const notes = [
       bill.round && `each task rounded up to ${short(bill.round)}`,
       bill.rate && `${money(bill.rate, cfg)}/h`,
       cfg.threshold && `target ${cfg.threshold} per task, ⚑ = reached`,
       dated && behindNote(forecasts),
-      dated && cfg.workHours && `forecast counts ${cfg.workHours} each day`,
+      dated && cfg.workHours && `Left counts ${cfg.workHours} each day`,
     ].filter(Boolean);
     text = [
       line(head),
@@ -855,7 +876,7 @@ export function exportTasks(ctx) {
         if (targeted) cells.push(missingText(tasks[i], ctx, { plain: true }));
         if (dated) {
           const f = forecasts.get(tasks[i]);
-          cells.push(stamp(r.due ? new Date(r.due).getTime() : null, cfg, { plain: true }), r.due && f ? forecastText(f, { plain: true }) : '—');
+          cells.push(stamp(r.due ? new Date(r.due).getTime() : null, cfg, { plain: true }), leftText(r.due && f, { plain: true }), r.due && f ? forecastText(f, { plain: true }) : '—');
         }
         return line(cells);
       }),
@@ -935,7 +956,7 @@ function setAll(ctx, { field, what, parse, show }) {
     const w = Math.min(32, Math.max(...targets.map((t) => width(t.key))));
     for (const t of targets) {
       const f = forecasts.get(t);
-      ok(`  ${pad(c.dim(tid(t)), 4, 'right')}  ${pad(c.bold(truncate(t.key, w)), w)}  ${(f && forecastText(f)) || missingText(t, ctx)}`);
+      ok(`  ${pad(c.dim(tid(t)), 4, 'right')}  ${pad(c.bold(truncate(t.key, w)), w)}  ${(f && planSummary(f)) || missingText(t, ctx)}`);
     }
     const behind = behindNote(forecasts);
     if (behind) ok(`  ${c.red(behind)}`);
@@ -954,7 +975,8 @@ function listPlan(ctx) {
   for (const [t, f] of open) {
     const due = f.due != null ? stamp(f.due, cfg) : c.dim('no deadline');
     const missing = f.target ? (f.remaining ? `${short(f.remaining)} missing` : c.green('✔ reached')) : c.dim('no target');
-    ok(`  ${pad(c.dim(tid(t)), 4, 'right')}  ${pad(c.bold(truncate(t.key, w)), w)}  ${pad(due, 11)}  ${pad(missing, 16)}  ${f.due != null ? forecastText(f) : ''}`);
+    const left = f.due != null ? (f.state === 'overdue' ? '' : `${formatSpan(f.available)} left`) : '';
+    ok(`  ${pad(c.dim(tid(t)), 4, 'right')}  ${pad(c.bold(truncate(t.key, w)), w)}  ${pad(due, 11)}  ${pad(missing, 16)}  ${pad(left, 13)}  ${f.due != null ? forecastText(f) : ''}`);
   }
   const notes = planNotes(forecasts, cfg);
   if (notes.length) ok(`\n  ${notes.join(c.dim(' · '))}`);
