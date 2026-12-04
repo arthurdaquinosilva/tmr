@@ -10,7 +10,6 @@ import {
   formatAgo,
   formatClock,
   formatDate,
-  formatDateRange,
   formatDuration,
   formatTime,
   parseAt,
@@ -468,6 +467,17 @@ async function watch(ctx, render) {
 
 // ───────────────────────── reports ─────────────────────────
 
+/**
+ * A moment for a table cell: just the hour when it's today ("12:13"),
+ * otherwise with the date ("03/12 21:40"); "—" when there is none.
+ * full: always include the date (for exported files read on other days).
+ */
+function stamp(t, now, cfg, { full = false } = {}) {
+  if (t == null) return full ? '—' : c.dim('—');
+  const time = formatTime(t);
+  return !full && startOfDay(t) === startOfDay(now) ? time : `${formatDate(t, cfg.dateFormat)} ${time}`;
+}
+
 /** Hourly rate and rounding for report/export: flags win over the config. */
 function billing(values, cfg) {
   const rate = values.rate != null ? Number(values.rate) : Number(cfg.rate) || 0;
@@ -505,7 +515,8 @@ function renderReport(ctx) {
     { header: 'Status' },
     { header: 'Task', max: 32, flex: true, min: 10 },
     { header: 'Description', max: 40, flex: true, min: 8 },
-    { header: 'Dates', align: 'center' },
+    { header: 'First start', align: 'center' },
+    { header: 'Last pause', align: 'center' },
     { header: 'Duration', align: 'right' },
   ];
   if (rate) columns.push({ header: 'Amount', align: 'right' });
@@ -521,7 +532,8 @@ function renderReport(ctx) {
       statusBadge(st),
       t.key,
       t.description || c.dim('—'),
-      formatDateRange(T.firstActivity(t), T.lastActivity(t, now), cfg.dateFormat),
+      stamp(T.firstStart(t), now, cfg),
+      stamp(T.lastPause(t), now, cfg),
       time,
     ];
     if (rate) row.push(money((ms / 3_600_000) * rate, cfg));
@@ -663,11 +675,11 @@ export function exportTasks(ctx) {
     const esc = (s) => String(s).replace(/\|/g, '\\|');
     const total = rows.reduce((s, r) => s + r.seconds * 1000, 0);
     const cfg = db.config;
-    const head = ['ID', 'Status', 'Task', 'Description', 'Dates', 'Duration'];
-    const align = ['---:', '---', '---', '---', ':---:', '---:'];
+    const head = ['ID', 'Status', 'Task', 'Description', 'First start', 'Last pause', 'Duration'];
+    const align = ['---:', '---', '---', '---', ':---:', ':---:', '---:'];
     if (bill.rate) head.push('Amount'), align.push('---:');
     const line = (cells) => `| ${cells.join(' | ')} |`;
-    const totalRow = ['', '', '', '', '**Total**', `**${dur(total)}**`];
+    const totalRow = ['', '', '', '', '', '**Total**', `**${dur(total)}**`];
     if (bill.rate) totalRow.push(`**${money((total / 3_600_000) * bill.rate, cfg)}**`);
     const notes = [bill.round && `each task rounded up to ${short(bill.round)}`, bill.rate && `${money(bill.rate, cfg)}/h`, cfg.threshold && `⚑ = at or above ${cfg.threshold}`].filter(Boolean);
     text = [
@@ -679,7 +691,8 @@ export function exportTasks(ctx) {
           r.status,
           esc(r.key),
           esc(r.description || '—'),
-          formatDateRange(T.firstActivity(tasks[i]), T.lastActivity(tasks[i], ctx.now), cfg.dateFormat),
+          stamp(T.firstStart(tasks[i]), ctx.now, cfg, { full: true }),
+          stamp(T.lastPause(tasks[i]), ctx.now, cfg, { full: true }),
           r.overThreshold ? `${r.duration} ⚑` : r.duration,
         ];
         if (bill.rate) cells.push(money(r.amount, cfg));

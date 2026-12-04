@@ -515,7 +515,7 @@ test('markdown export has ids, the threshold flag, and optional rate/round', () 
   run('config', 'threshold', '1h');
 
   const md = run('export', '-f', 'md').out;
-  assert.match(md, /^\| ID \| Status \| Task \| Description \| Dates \| Duration \|$/m);
+  assert.match(md, /^\| ID \| Status \| Task \| Description \| First start \| Last pause \| Duration \|$/m);
   assert.match(md, /^\| t1 \| running \| long \|.*\| 02h 00m 0\ds ⚑ \|$/m);
   assert.match(md, /^\| t2 \| idle \| short \|.*\| 00h 10m 00s \|$/m);
   assert.match(md, /_⚑ = at or above 1h_/);
@@ -526,4 +526,26 @@ test('markdown export has ids, the threshold flag, and optional rate/round', () 
   assert.match(billed, /\*\*Total\*\* \| \*\*00h 15m 00s\*\* \| \*\*\$15\.00\*\*/);
   assert.match(run('export', '-f', 'csv', '--rate', '60', '-s', 'idle').out, /,amount\n[\s\S]*,10\.00$/m);
   assert.equal(JSON.parse(run('export', '--rate', '60', '-s', 'idle').out)[0].amount, 10);
+});
+
+test('report shows first start and last pause: hour only today, date before', () => {
+  const { home, run, db } = setup();
+  run('start', 'api', '--at', '20m');
+  run('pause', 'api', '--at', '10m');
+  run('new', 'later');
+  run('start', 'old', '--at', '1h');
+  run('pause', 'old');
+  // Move "old" to three days ago.
+  const data = db();
+  const shift = (iso) => new Date(Date.parse(iso) - 3 * 86_400_000).toISOString();
+  const s = data.tasks.old.sessions[0];
+  [s.start, s.end, data.tasks.old.createdAt] = [shift(s.start), shift(s.end), shift(data.tasks.old.createdAt)];
+  fs.writeFileSync(path.join(home, 'db.json'), JSON.stringify(data));
+
+  const out = run('report').out;
+  assert.match(out, /│ First start │ Last pause\s+│/);
+  // api ran minutes ago: hour only, unless that was before midnight (then it has the date)
+  assert.match(out, /│ api\s+│ —\s+│\s+(\d\d\/\d\d )?\d\d:\d\d\s+│\s+(\d\d\/\d\d )?\d\d:\d\d\s+│/);
+  assert.match(out, /│ old\s+│ —\s+│ \d\d\/\d\d \d\d:\d\d │ \d\d\/\d\d \d\d:\d\d │/); // days ago: with date
+  assert.match(out, /│ later\s+│ —\s+│\s+—\s+│\s+—\s+│/); // never started
 });

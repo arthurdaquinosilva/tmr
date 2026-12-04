@@ -1,6 +1,6 @@
 {
   "name": "tmr",
-  "version": "1.7.0",
+  "version": "1.8.0",
   "private": true,
   "description": "Tiny time tracker for the terminal that shows what's running, paused and finished",
   "keywords": [
