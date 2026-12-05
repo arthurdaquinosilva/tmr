@@ -264,13 +264,11 @@ Color is turned off automatically when output isn't a terminal. You can also tur
 
 ```sh
 npm install       # dev tools only (ESLint, TypeScript); tmr itself has no dependencies
-npm test          # node:test
 npm run verify    # lint + type check + tests, what CI runs
 TMR_HOME=/tmp/tmr-dev node bin/tmr.js start test   # play without touching your data
 ```
 
-To release, bump `version` in `package.json`, add a `CHANGELOG.md` entry, commit, then run `git tag vX.Y.Z && git push --tags`.
-CI checks that the tag matches the package version, runs the tests and publishes the GitHub release.
+See [CONTRIBUTING.md](CONTRIBUTING.md) for how the code is organised and how releases work, and [SECURITY.md](SECURITY.md) to report a vulnerability.
 
 ## License
 

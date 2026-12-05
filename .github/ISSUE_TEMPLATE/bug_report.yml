@@ -1,0 +1,30 @@
+name: Bug report
+description: Something tmr does wrong
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, and what did you expect?
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: The tmr commands you ran. Using TMR_HOME=/tmp/tmr-bug keeps your real data out of it.
+      render: sh
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: tmr version
+      description: Output of `tmr --version`
+    validations:
+      required: true
+  - type: input
+    id: env
+    attributes:
+      label: OS, terminal and Node version
+      placeholder: macOS 14, iTerm2, Node 24.1
