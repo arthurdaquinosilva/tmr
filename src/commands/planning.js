@@ -46,6 +46,21 @@ function listPlan(ctx) {
   const cfg = ctx.db.config;
   const forecasts = plan(ctx);
   const open = [...forecasts.entries()].filter(([t]) => !t.finishedAt);
+  if (ctx.values.json) {
+    const secs = (ms) => (ms == null ? null : Math.floor(ms / 1000));
+    open.sort(([, a], [, b]) => (a.due ?? Infinity) - (b.due ?? Infinity));
+    const rows = open.map(([t, f]) => ({
+      id: tid(t),
+      key: t.key,
+      due: t.due,
+      targetSeconds: secs(f.target),
+      missingSeconds: secs(f.remaining),
+      leftSeconds: secs(f.available),
+      slackSeconds: secs(f.slack),
+      forecast: f.state,
+    }));
+    return void process.stdout.write(JSON.stringify(rows, null, 2) + '\n');
+  }
   if (!open.length) return void ok(c.dim('No deadlines or targets yet. Set one: tmr due <task> "05/12 18:00"  (or tmr due --all <when>)'));
   open.sort(([, a], [, b]) => (a.due ?? Infinity) - (b.due ?? Infinity));
   const w = Math.min(32, Math.max(...open.map(([t]) => width(t.key))));

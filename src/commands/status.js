@@ -25,6 +25,17 @@ function renderStatus(ctx) {
   const forecasts = plan(ctx);
   const lines = [];
   if (!tasks.length) {
+    if (!Object.keys(ctx.db.tasks).length) {
+      return [
+        `  ${c.bold('Welcome to tmr.')} Nothing tracked yet. To begin:`,
+        '',
+        `    ${c.cyan('tmr start "Write report"')}   ${c.dim('start a timer (a new task, or resume one)')}`,
+        `    ${c.cyan('tmr pause')} / ${c.cyan('tmr up')}         ${c.dim('pause, then resume where you were')}`,
+        `    ${c.cyan('tmr st -w')}                  ${c.dim('watch the clocks tick')}`,
+        `    ${c.cyan('tmr r')}                      ${c.dim('report of every task')}`,
+        `    ${c.cyan('tmr help')}                   ${c.dim('every command')}`,
+      ].join('\n');
+    }
     lines.push(c.dim('  Nothing running or paused. Start something: ') + 'tmr start <task>');
   } else {
     const nameW = Math.min(32, Math.max(...tasks.map((t) => width(t.key))));

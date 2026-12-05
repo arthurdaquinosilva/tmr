@@ -62,6 +62,10 @@ export function config(ctx) {
   if (key && !(key in DEFAULT_CONFIG)) {
     throw new InputError(`Unknown setting "${key}". Available: ${Object.keys(DEFAULT_CONFIG).join(', ')}`);
   }
+  if (values.json) {
+    if (key) throw new InputError('--json shows every setting; leave out the key');
+    return void process.stdout.write(JSON.stringify({ ...db.config, dataFile: dbPath() }, null, 2) + '\n');
+  }
   if (!key) {
     const kw = Math.max(...Object.keys(DEFAULT_CONFIG).map((k) => k.length));
     for (const [k, help] of Object.entries(CONFIG_HELP)) {

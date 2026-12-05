@@ -9,6 +9,11 @@ export function report(ctx) {
   const by = ctx.values.by ?? 'task';
   if (!['task', 'tag'].includes(by)) throw new InputError(`Unknown --by "${by}". Use: task, tag`);
   const render = by === 'tag' ? renderByTag : renderReport;
+  if (ctx.values.json) {
+    if (ctx.values.watch) throw new InputError('Use --watch or --json, not both');
+    if (by === 'tag') throw new InputError('--json lists tasks, each with its tags; use it without --by tag');
+    return exportTasks({ ...ctx, values: { ...ctx.values, format: 'json' } });
+  }
   if (ctx.values.watch) return watch(ctx, render);
   ok(render(ctx));
 }
@@ -173,8 +178,31 @@ function renderReport(ctx) {
 }
 
 export function log(ctx) {
+  if (ctx.values.json) {
+    if (ctx.values.watch) throw new InputError('Use --watch or --json, not both');
+    return void process.stdout.write(JSON.stringify(logJson(ctx), null, 2) + '\n');
+  }
   if (ctx.values.watch) return watch(ctx, renderLog);
   ok(renderLog(ctx));
+}
+
+function logJson(ctx) {
+  const { db, now } = ctx;
+  const task = requireTask(db, ctx.positionals[0]);
+  const secs = (ms) => Math.floor(ms / 1000);
+  return {
+    id: tid(task),
+    key: task.key,
+    status: T.statusOf(task),
+    description: task.description,
+    tags: [...task.tags],
+    createdAt: task.createdAt,
+    finishedAt: task.finishedAt,
+    due: task.due,
+    sessions: task.sessions.map((s, i) => ({ ref: String(i + 1), start: s.start, end: s.end ?? null, seconds: secs(T.sessionMs(s, now)) })),
+    adjustments: task.adjustments.map((a, i) => ({ ref: `a${i + 1}`, at: a.at, seconds: secs(a.ms), note: a.note })),
+    totalSeconds: secs(T.totalMs(task, now)),
+  };
 }
 
 function renderLog(ctx) {

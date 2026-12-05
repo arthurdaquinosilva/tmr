@@ -3,6 +3,18 @@
 All notable changes to this project are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project uses [Semantic Versioning](https://semver.org/).
 
+## [1.19.0] - 2026-12-05
+
+### Added
+
+- `--json` on `report`, `log <task>`, `due` (the list) and `config`, alongside `status`, `sheet`, `history` and `export`.
+- A welcome with the first commands to try, when you run `tmr` with nothing tracked yet.
+- Typos get suggestions: `tmr log apo` asks "Did you mean "api" (t1)?", and `tmr start apu` points out the existing `api` when it creates a new task, with how to undo it.
+
+### Changed
+
+- `tmr --help` fits one screen: one line per command with its shortest alias, cut to the window width. `tmr help <command>` has the details and wraps to the window too.
+
 ## [1.18.0] - 2026-12-05
 
 ### Added

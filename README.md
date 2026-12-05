@@ -24,8 +24,8 @@ It has no dependencies and needs Node ≥ 22.
 From a release (pick any version on the [releases page](https://github.com/arthurdaquinosilva/tmr/releases)):
 
 ```sh
-gh release download v1.18.0 -R arthurdaquinosilva/tmr -p '*.tgz' -D /tmp
-npm install -g /tmp/tmr-1.18.0.tgz
+gh release download v1.19.0 -R arthurdaquinosilva/tmr -p '*.tgz' -D /tmp
+npm install -g /tmp/tmr-1.19.0.tgz
 ```
 
 From a clone (handy if you want to hack on it, since `git pull` updates the command):
@@ -227,6 +227,7 @@ tmr config round --unset       # back to the default
 ```sh
 tmr st --short                 # "● Database Task 00:12:03" (empty when nothing runs)
 tmr st --json                  # machine-readable status
+tmr r --json                   # also: log <task> --json, due --json, sheet --json, history --json, config --json
 ```
 
 Two ways to use the short status:

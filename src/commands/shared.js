@@ -64,13 +64,40 @@ export function findTask(db, rawKey) {
   return Object.values(db.tasks).find((t) => t.key.toLowerCase() === lower) ?? null;
 }
 
+/** Levenshtein distance, for "did you mean". */
+export function editDistance(a, b) {
+  const d = Array.from({ length: a.length + 1 }, (_, i) => [i, ...Array(b.length).fill(0)]);
+  for (let j = 1; j <= b.length; j++) d[0][j] = j;
+  for (let i = 1; i <= a.length; i++) {
+    for (let j = 1; j <= b.length; j++) d[i][j] = Math.min(d[i - 1][j] + 1, d[i][j - 1] + 1, d[i - 1][j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+  }
+  return d[a.length][b.length];
+}
+
+/** Names close to `word`: containing it, contained in it, or a typo away. Closest first. */
+export function similarNames(word, names, { max = 3 } = {}) {
+  const w = word.toLowerCase();
+  const typo = Math.max(1, Math.min(3, Math.floor(w.length / 3)));
+  return names
+    .map((n) => {
+      const l = n.toLowerCase();
+      if (l === w) return null;
+      const dist = editDistance(w, l);
+      const near = dist <= typo || (w.length >= 3 && (l.includes(w) || w.includes(l)));
+      return near ? { n, dist } : null;
+    })
+    .filter(Boolean)
+    .sort((a, b) => a.dist - b.dist)
+    .slice(0, max)
+    .map((x) => x.n);
+}
+
 export function requireTask(db, rawKey) {
   const task = findTask(db, rawKey);
   if (task) return task;
   const key = taskKey(rawKey);
-  const lower = key.toLowerCase();
-  const similar = Object.keys(db.tasks).filter((k) => k.toLowerCase().includes(lower) || lower.includes(k.toLowerCase()));
-  const hint = similar.length ? ` Did you mean ${similar.map((s) => `"${s}"`).join(', ')}?` : '';
+  const similar = similarNames(key, Object.values(db.tasks).map((t) => t.key));
+  const hint = similar.length ? ` Did you mean ${similar.map((s) => `"${s}" (${tid(findTask(db, s))})`).join(', ')}?` : '';
   throw new T.TaskError(`No task named "${key}".${hint}`);
 }
 

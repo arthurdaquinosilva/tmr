@@ -1,7 +1,7 @@
 import * as T from '../tasks.js';
 import { InputError, formatTime, parseAt } from '../time.js';
 import { c, ok, statusIcon, truncate } from '../ui.js';
-import { addTags, addTask, applyPlanOptions, byStatus, clockOrDate, findTask, forgotten, forgottenLines, implicitRunning, name, requireTask, short, showPlan, splitTags, tagText, taskKey } from './shared.js';
+import { addTags, addTask, applyPlanOptions, byStatus, clockOrDate, findTask, forgotten, forgottenLines, implicitRunning, name, requireTask, short, showPlan, similarNames, splitTags, tagText, taskKey, tid } from './shared.js';
 
 // ───────────────────────── tracking ─────────────────────────
 
@@ -63,8 +63,14 @@ function startOne(ctx, { exclusive = false } = {}) {
   if (exclusive || values.exclusive || db.config.exclusive) pauseOthers(ctx, task, at);
 
   const created = !task;
+  let typoHint = '';
   if (created) {
+    const close = similarNames(key, Object.values(db.tasks).map((t) => t.key), { max: 1 });
     task = addTask(db, T.createTask(key, at));
+    if (close.length) {
+      const other = findTask(db, close[0]);
+      typoHint = c.dim(`  New task "${key}". Meant ${other.key} (${tid(other)})? Undo with: tmr undo, then tmr start ${tid(other)}`);
+    }
   }
   const { before } = T.start(task, at, now);
   if (description) task.description = description;
@@ -74,6 +80,7 @@ function startOne(ctx, { exclusive = false } = {}) {
   const verb = created || before === T.IDLE ? 'Started ' : before === T.FINISHED ? 'Reopened' : 'Resumed ';
   const extra = created || before === T.IDLE ? '' : c.dim(` · total so far ${short(T.totalMs(task, now))}`);
   ok(`${statusIcon(T.RUNNING)} ${c.green(verb)} ${name(task)}${tags.length ? ` ${tagText(task)}` : ''}${atSuffix(ctx, at)}${extra}`);
+  if (typoHint) console.error(typoHint);
   if (values.due || values.target || values.estimate) showPlan(ctx, task);
   ctx.dirty = true;
   for (const line of forgottenLines(ctx).filter((_, i) => forgotten(ctx)[i].task !== task)) console.error(`  ${line}`);

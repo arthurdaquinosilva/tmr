@@ -993,3 +993,43 @@ test('warnAfter flags a timer left running, in status, report and start', () => 
   assert.match(run('st').out, /⚠ api/);
   assert.match(run('config', 'warnAfter', 'soon').err, /Invalid/);
 });
+
+test('help fits one screen; typos get suggestions; first run gets a welcome', () => {
+  const { run, runWith } = setup();
+  const help = run('--help').out.split('\n');
+  assert.ok(help.length <= 45, `help is ${help.length} lines`);
+  assert.match(help.join('\n'), /resume, up\s+Resume/);
+  assert.ok(Math.max(...runWith({ COLUMNS: '80' }, '--help').out.split('\n').map((l) => [...l].length)) <= 80);
+
+  assert.match(run().out, /Welcome to tmr/);
+  run('add', 'api', '1h');
+  assert.doesNotMatch(run().out, /Welcome/);
+
+  assert.match(run('log', 'apo').err, /Did you mean "api" \(t1\)\?/);
+  const started = run('start', 'apu');
+  assert.match(started.out, /Started\s+apu/);
+  assert.match(started.err, /New task "apu"\. Meant api \(t1\)\?/);
+  assert.doesNotMatch(run('start', 'something-else').err, /Meant/);
+  assert.match(run('stats').err, /Did you mean .*status/);
+});
+
+test('--json on report, log, due and config', () => {
+  const { run } = setup();
+  run('start', 'api', '+x', '--due', '3d', '--target', '2h');
+  run('pause');
+  run('add', 'api', '15m', 'call');
+  const report = JSON.parse(run('report', '--json').out);
+  assert.equal(report[0].key, 'api');
+  assert.deepEqual(report[0].tags, ['x']);
+  const log = JSON.parse(run('log', 'api', '--json').out);
+  assert.equal(log.sessions[0].ref, '1');
+  assert.equal(log.adjustments[0].ref, 'a1');
+  assert.equal(log.adjustments[0].seconds, 900);
+  const due = JSON.parse(run('due', '--json').out);
+  assert.equal(due[0].forecast, 'on-track');
+  assert.equal(due[0].targetSeconds, 7200);
+  const cfg = JSON.parse(run('config', '--json').out);
+  assert.equal(cfg.warnAfter, '12h');
+  assert.match(cfg.dataFile, /db\.json$/);
+  assert.match(run('report', '--json', '-W').err, /not both/);
+});

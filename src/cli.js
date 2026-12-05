@@ -5,7 +5,7 @@ import * as cmd from './commands/index.js';
 import { StoreError, load, save, withLock } from './store.js';
 import { TaskError } from './tasks.js';
 import { InputError } from './time.js';
-import { c, fail, pad, setColor } from './ui.js';
+import { c, clip, fail, pad, setColor, termWidth, wrapText } from './ui.js';
 
 const pkg = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
 
@@ -124,6 +124,7 @@ export const COMMANDS = [
       rate: { type: 'string', arg: '<n>', desc: 'Hourly rate, adds an Amount column' },
       round: { type: 'string', arg: '<dur>', desc: 'Round each task up, e.g. 15m' },
       by: { type: 'string', arg: '<what>', desc: 'task (default) or tag: one row per tag' },
+      json: { type: 'boolean', desc: 'Machine-readable output (same as export -f json)' },
       watch: { type: 'boolean', short: 'W', desc: 'Live view, clocks update every second (-w is --week)' },
     },
     max: 1, run: cmd.report, readOnly: true,
@@ -149,7 +150,7 @@ export const COMMANDS = [
     group: 'Reports',
     name: 'log', aliases: ['l'], args: '<task>',
     summary: 'Every session and adjustment of a task (-w = live)',
-    options: { watch: { type: 'boolean', short: 'w', desc: 'Live view, clocks update every second' } },
+    options: { watch: { type: 'boolean', short: 'w', desc: 'Live view, clocks update every second' }, json: { type: 'boolean', desc: 'Machine-readable output' } },
     min: 1, max: 1, run: cmd.log, readOnly: true,
     examples: ['tmr log api', 'tmr l api -w'],
   },
@@ -171,11 +172,12 @@ export const COMMANDS = [
   {
     group: 'Planning',
     name: 'due', aliases: ['deadline'], args: '[task] [when...]',
-    summary: 'Show or set the deadline of a task (-A = every unfinished task, no task = list them)',
+    summary: 'Show or set a deadline (no task = list them, -A = every unfinished task)',
     options: {
       clear: { type: 'boolean', desc: 'Remove the deadline' },
       all: { type: 'boolean', short: 'A', desc: 'Every unfinished task (then give only <when>)' },
       status: { type: 'string', short: 's', arg: '<list>', desc: 'With --all: only these statuses, e.g. running or idle' },
+      json: { type: 'boolean', desc: 'With no task: the list as JSON' },
     },
     run: cmd.due,
     examples: ['tmr due api "05/12 18:00"', 'tmr due t3 fri 18:00', 'tmr due api tomorrow', 'tmr due api 3d', 'tmr due api --clear', 'tmr due --all "fri 18:00"', 'tmr due -A tomorrow -s idle', 'tmr due'],
@@ -183,7 +185,7 @@ export const COMMANDS = [
   {
     group: 'Planning',
     name: 'target', aliases: ['estimate', 'est'], args: '[task] [time]',
-    summary: 'Give a task its own target instead of the threshold, e.g. 12h (-A = every unfinished task)',
+    summary: 'Give a task its own target instead of the threshold, e.g. 12h (-A = all)',
     options: {
       clear: { type: 'boolean', desc: 'Go back to the threshold' },
       all: { type: 'boolean', short: 'A', desc: 'Every unfinished task (then give only <time>)' },
@@ -203,7 +205,7 @@ export const COMMANDS = [
   {
     group: 'Editing',
     name: 'edit', aliases: ['ed'], args: '<task> <n|aN>',
-    summary: 'Fix one session (1, 2… from tmr log): move its start/end, or delete it (aN = adjustment)',
+    summary: 'Fix a session from tmr log: move its start/end, or --delete it',
     options: {
       start: { type: 'string', arg: '<time>', desc: 'New start: 9:00 (that day), "04/12 9:00", 15m (ago)' },
       end: { type: 'string', arg: '<time>', desc: 'New end; also closes a running session' },
@@ -233,7 +235,7 @@ export const COMMANDS = [
   {
     group: 'Editing',
     name: 'add', aliases: [], args: '<task> <time> [note...]',
-    summary: 'Add time to a task, e.g. 1h2m3s (creates it if needed; -A = every unfinished task)',
+    summary: 'Add time to a task, e.g. 1h30m (creates it if needed; -A = all unfinished)',
     options: ADJUST_OPTIONS,
     min: 1, run: cmd.add,
     examples: ['tmr add api 1h30m "meeting, forgot to start"', 'tmr add t3 15m', 'tmr add --all 30m "standup"', 'tmr add -A 10m -s running'],
@@ -283,7 +285,7 @@ export const COMMANDS = [
     group: 'Setup',
     name: 'config', aliases: ['configure', 'configuration'], args: '[key] [value]',
     summary: 'Show or change settings',
-    options: { unset: { type: 'boolean', desc: 'Reset the key to its default' } },
+    options: { unset: { type: 'boolean', desc: 'Reset the key to its default' }, json: { type: 'boolean', desc: 'Machine-readable output' } },
     max: 2, run: cmd.config,
     examples: ['tmr config', 'tmr config exclusive true', 'tmr config rate 50', 'tmr config round --unset'],
   },
@@ -309,38 +311,25 @@ export const COMMANDS = [
 
 const findCommand = (word) => COMMANDS.find((cm) => cm.name === word || cm.aliases.includes(word));
 
-function signature(cm) {
-  return [cm.name, ...cm.aliases].join(', ') + (cm.args ? ' ' + cm.args : '');
-}
-
 function mainHelp() {
   const visible = COMMANDS.filter((cm) => !cm.hidden);
-  const w = Math.max(...visible.map((cm) => signature(cm).length));
+  const label = (cm) => [cm.name, [...cm.aliases].sort((a, b) => a.length - b.length)[0]].filter(Boolean).join(', ');
+  const w = Math.max(...visible.map((cm) => label(cm).length));
+  const max = termWidth() || 100;
   const out = [
-    `${c.bold('tmr')} ${c.dim(`v${pkg.version}`)} — tiny time tracker that knows what's running`,
-    '',
-    `${c.bold('Usage:')} tmr <command> [options]      ${c.dim('(no command = status)')}`,
+    `${c.bold('tmr')} ${c.dim(`v${pkg.version}`)} — time tracker for the terminal`,
+    `${c.bold('Usage:')} tmr <command> [options]   ${c.dim('no command = status · tmr help <command> for details')}`,
   ];
   for (const group of ['Tracking', 'Reports', 'Planning', 'Editing', 'Setup']) {
     out.push('', c.bold(group));
-    for (const cm of visible.filter((x) => x.group === group)) {
-      out.push(`  ${pad(c.cyan(signature(cm)), w)}  ${cm.summary}`);
-    }
+    for (const cm of visible.filter((x) => x.group === group)) out.push(clip(`  ${pad(c.cyan(label(cm)), w)}  ${cm.summary}`, max));
   }
   out.push(
     '',
-    c.bold('Statuses'),
-    `  ${c.green('● running')}  ${c.yellow('‖ paused')}  ${c.gray('○ idle')} ${c.dim('(not started yet, or only manual time)')}  ${c.blue('✔ finished')}`,
-    '',
-    c.bold('Global options'),
-    '  -h, --help        Help (also: tmr help <command>)',
-    '  -V, --version     Version',
-    '  --no-color        Disable colors (or set NO_COLOR)',
-    '',
-    c.dim('Use a task\'s id (t1, t2… shown in status and report) or its name. Names are case-insensitive;'),
-    c.dim('quote names with spaces. Filters match substrings or globs ("client-*").'),
+    c.dim('Tasks: a name (any case, quote spaces) or an id like t3 · +tag filters by tag · -h on any command'),
+    c.dim(`Statuses: ${c.green('● running')} ${c.yellow('‖ paused')} ${c.gray('○ idle')} ${c.blue('✔ finished')} · --no-color or NO_COLOR · -V version`),
   );
-  return out.join('\n');
+  return out.flatMap((l) => wrapText(l, max)).join('\n');
 }
 
 function optionFlag(nameKey, o) {
@@ -360,7 +349,7 @@ function commandHelp(cm) {
     out.push('', c.bold('Examples'));
     for (const ex of cm.examples) out.push(`  ${c.dim('$')} ${ex}`);
   }
-  return out.join('\n');
+  return out.flatMap((l) => wrapText(l, termWidth())).join('\n');
 }
 
 function suggest(word) {
