@@ -802,13 +802,18 @@ test('narrow terminals: nothing wraps, nothing is lost', () => {
     assert.deepEqual(lost, [], `at ${cols} columns the report lost ${lost.join(', ')}:\n${narrow}`);
   }
 
+  // Too narrow for the table: MySQL-style records, every field of every task.
   const narrow = runWith({ COLUMNS: '60' }, 'report').out;
-  assert.match(narrow, /║ t\d +● +Traffic Sim/); // status shrinks to its icon
-  // With detail lines, inner column lines are dropped instead of stopping at each detail line.
-  assert.doesNotMatch(narrow.split('\n').slice(3, -4).join('\n'), /[│┼┴┬]/);
-  assert.match(runWith({ COLUMNS: '250' }, 'report').out, /│ Traffic Sim/); // full width keeps them
-  assert.match(narrow, /↳ .*First start \d\d\/\d\d \d\d:\d\d/); // hidden columns move under the row
-  assert.match(narrow, /Duration/); // the essentials stay in the table
+  assert.match(narrow, /^\*+ 1\. row \*+$/m);
+  assert.match(narrow, /^ +Status: ● running$/m);
+  assert.match(narrow, /^ +Task: Traffic Sim$/m);
+  assert.match(narrow, /^Description: conveyor belts and power$/m);
+  assert.match(narrow, /^ +Tags: \+clientA$/m);
+  assert.match(narrow, /^ +Forecast: ✔ fits$/m);
+  assert.match(narrow, /^3 tasks · ● 2 running · ○ 1 idle +Total/m); // the footer follows the records
+  assert.doesNotMatch(narrow, /[║│╔]/);
+  // A wide window keeps the table.
+  assert.match(runWith({ COLUMNS: '250' }, 'report').out, /│ Traffic Sim/);
 
   // Piped output with no COLUMNS keeps every column.
   assert.match(run('report').out, /First start/);

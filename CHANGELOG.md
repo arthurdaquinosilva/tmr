@@ -3,6 +3,12 @@
 All notable changes to this project are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project uses [Semantic Versioning](https://semver.org/).
 
+## [1.21.0] - 2026-12-05
+
+### Changed
+
+- When a table doesn't fit the window, it now switches to records, like MySQL's vertical output (`\G`): one `*** 1. row ***` block per task with one `Field: value` line per column, then the totals. This replaces the detail lines under each row from 1.20, so no column is ever squeezed, moved or split. Status first tries its short form (just the icon) to keep the table; if the table still doesn't fit, the records show it in full. This applies to the report, the timesheet, `tmr log` and `tmr tag`.
+
 ## [1.20.3] - 2026-12-05
 
 ### Fixed

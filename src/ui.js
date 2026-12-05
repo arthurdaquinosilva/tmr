@@ -184,35 +184,30 @@ export function wrapText(s, max) {
 }
 
 /**
- * Box table.
- *   columns: [{ header, align?, max?, flex?, min?, drop?, compact? }]
- *     flex     the column shrinks to fit the terminal; its long cells wrap onto more lines
- *     drop     priority for moving the column out of the table, onto a detail line under
- *              each row, when it still doesn't fit (higher goes first)
- *     compact  { at, header, cell } a narrower form, used at priority `at` before hiding anything lower
- *   rows:    string[][]  (SEPARATOR draws a line)
- *   footer:  [left, right][]  full-width lines under the rows
- *   wrapAt:  where wrapping long cells comes among the drop/compact priorities (default 0: last)
- */
-/**
  * @typedef {object} Column
  * @property {string} header
  * @property {'left' | 'right' | 'center'} [align]
- * @property {number} [max]      widest the column gets
- * @property {boolean} [flex]    shrinks to fit the terminal; long cells wrap
- * @property {number} [min]      narrowest a flex column gets before columns are hidden
- * @property {number} [drop]     priority for moving the column to the detail line (higher goes first)
- * @property {{ at: number, header?: string, cell: (v: string) => string }} [compact]  narrower form
+ * @property {number} [max]      widest the column gets; longer cells wrap inside it
+ * @property {{ at?: number, header?: string, cell: (v: string) => string }} [compact]
+ *   a narrower form (e.g. Status as just its icon), used before giving up on the table
+ * @property {boolean} [flex]    (kept for callers; no longer used)
+ * @property {number} [min]      (kept for callers; no longer used)
+ * @property {number} [drop]     (kept for callers; no longer used)
  */
 
 /** Put this in a table's rows to draw a separator line there. */
 export const SEPARATOR = Symbol('separator');
 
-/** A cell with nothing to say: blank, — or ·. */
-const isEmpty = (v) => ['', '—', '·'].includes(strip(v).trim());
-
-export function table({ columns: allColumns, rows: allRows, footer: allFooter = [], wrapAt = 0 }) {
-  let columns = allColumns.map((col, i) => ({ ...col, i }));
+/**
+ * A box table, or, when it doesn't fit the window, the same rows as records,
+ * like MySQL's vertical output (\G): one block per row, one "Field: value" line
+ * per column. Nothing is ever hidden or cut.
+ *   columns: Column[]
+ *   rows:    string[][]  (SEPARATOR draws a line in the table)
+ *   footer:  [left, right][]  lines under the rows
+ */
+export function table({ columns: allColumns, rows: allRows, footer = [] }) {
+  const columns = allColumns.map((col, i) => ({ ...col, i, compacted: false }));
   const rows = allRows.filter((r) => r !== SEPARATOR);
   const term = termWidth();
   const cell = (col, r) => {
@@ -226,72 +221,16 @@ export function table({ columns: allColumns, rows: allRows, footer: allFooter = 
   };
   let w = columns.map(natural);
   const total = () => w.reduce((a, b) => a + b, 0) + 3 * columns.length + 1;
-
-  const shrinkFlex = (floor) => {
-    for (let i = columns.length - 1; i >= 0 && total() > term; i--) {
-      if (!columns[i].flex) continue;
-      w[i] = Math.max(floor(columns[i]), w[i] - (total() - term));
-    }
-  };
-
-  const hidden = [];
-  if (term) {
-    // Too wide: take steps in priority order until it fits. Moving a column under its row
-    // and shortening Status come first; wrapping long text (squeezing flex columns down to
-    // their min) comes at `wrapAt` (default: after everything else), so rows stay one line
-    // as long as possible.
-    let squeeze = false;
-    const fit = () => {
-      w = columns.map(natural);
-      if (squeeze) shrinkFlex((col) => col.min ?? 8);
-    };
-    const steps = [{ p: wrapAt, kind: 'wrap', col: null }];
-    // A column with nothing in it (— in every row) is the first to go, and never comes back.
-    const blank = (col) => rows.every((r) => isEmpty(r[col.i] ?? ''));
-    for (const col of columns) {
-      if (col.compact) steps.push({ col, p: col.compact.at, kind: 'compact' });
-      if (col.drop) steps.push({ col, p: blank(col) ? 1000 + col.drop : col.drop, kind: 'hide' });
-    }
-    steps.sort((a, b) => b.p - a.p);
-    const applied = [];
-    for (const step of steps) {
-      if (total() <= term) break;
-      if (step.kind === 'wrap') squeeze = true;
-      else if (step.kind === 'compact') step.col.compacted = true;
-      else {
-        hidden.push(step.col);
-        columns = columns.filter((col) => col !== step.col);
-      }
-      if (step.kind !== 'wrap') applied.push(step);
-      fit();
-    }
-    // Hiding a wide column can free enough room for narrower ones taken out before it:
-    // put back what fits, most important first.
-    const order = applied.toReversed().sort((a, z) => Number(a.kind === 'compact') - Number(z.kind === 'compact')); // columns before wider headers
-    for (const step of order) {
-      if (step.kind === 'compact' && hidden.length) continue; // spare room goes to information, not longer headers
-      if (step.kind === 'hide' && blank(step.col)) continue;
-      const before = { columns, hidden: [...hidden], compacted: step.col.compacted };
-      if (step.kind === 'compact') step.col.compacted = false;
-      else {
-        hidden.splice(hidden.indexOf(step.col), 1);
-        columns = [...columns, step.col].sort((a, z) => a.i - z.i);
-      }
-      fit();
-      if (total() > term) {
-        ({ columns } = before);
-        hidden.splice(0, hidden.length, ...before.hidden);
-        step.col.compacted = before.compacted;
-        fit();
-      }
-    }
-    // Last resort: squeeze flex columns further.
-    shrinkFlex(() => 3);
+  if (term && total() > term) {
+    // A narrower form of a column (Status as its icon) may be enough to keep the table.
+    for (const col of columns) if (col.compact) col.compacted = true;
+    w = columns.map(natural);
   }
+  if (term && total() > term) return records(columns.map((col) => ({ ...col, compacted: false })), rows, footer, term);
 
   // Make room for the footer if needed (never wider than the terminal).
   const inner = () => total() - 2;
-  const need = Math.max(0, ...allFooter.map(([l, r]) => width(l) + width(r) + 4));
+  const need = Math.max(0, ...footer.map(([l, r]) => width(l) + width(r) + 4));
   if (need > inner()) {
     const room = term ? Math.max(0, term - total()) : Infinity;
     const i = Math.max(0, columns.findIndex((col) => col.flex));
@@ -299,12 +238,8 @@ export function table({ columns: allColumns, rows: allRows, footer: allFooter = 
   }
 
   const b = c.gray;
-  // With detail lines under rows, inner column lines would stop and restart at every one
-  // of them, so the table drops them and aligns columns by spacing alone.
-  const open = hidden.length > 0 && rows.some((r) => hidden.some((col) => !isEmpty(r[col.i] ?? '')));
-  const bar = open ? ' ' : b('│');
-  const line = (l, fill, mid, r) => b(l + w.map((x) => fill.repeat(x + 2)).join(open ? fill : mid) + r);
-  // A row is as tall as its tallest cell: text wider than its column wraps instead of being cut.
+  const line = (l, fill, mid, r) => b(l + w.map((x) => fill.repeat(x + 2)).join(mid) + r);
+  // A row is as tall as its tallest cell: text longer than a column's max wraps inside it.
   const row = (cells, style = (s) => s, { wrap = true } = {}) => {
     const parts = cells.map((text, i) => {
       if (width(text) <= w[i]) return [text];
@@ -313,44 +248,16 @@ export function table({ columns: allColumns, rows: allRows, footer: allFooter = 
     const height = Math.max(...parts.map((p) => p.length));
     const lines = [];
     for (let k = 0; k < height; k++) {
-      lines.push(b('║') + parts.map((p, i) => ' ' + pad(style(p[k] ?? ''), w[i], columns[i].align) + ' ').join(bar) + b('║'));
+      lines.push(b('║') + parts.map((p, i) => ' ' + pad(style(p[k] ?? ''), w[i], columns[i].align) + ' ').join(b('│')) + b('║'));
     }
     return lines;
-  };
-  // Columns that didn't fit go under the row, labelled, so nothing is lost: "↳ Due 06/12 · Left 1d 12h".
-
-  const detail = (r) => {
-    const items = hidden
-      .toSorted((a, z) => a.i - z.i) // in the table's own column order
-      .filter((col) => !isEmpty(r[col.i] ?? ''))
-      .map((col) => `${c.dim(col.header)} ${r[col.i]}`);
-    if (!items.length) return [];
-    const first = columns.length > 1 ? w[0] + 3 : 0; // under the first column: blank, so ids stay easy to scan
-    const spanW = total() - 4 - first;
-    // Break between items, never inside one (unless a single item is wider than the line).
-    const lines = [];
-    let cur = c.dim('↳');
-    for (const item of items) {
-      const sep = width(cur) > 1 ? c.dim(' · ') : ' ';
-      if (width(cur + sep + item) <= spanW) cur += sep + item;
-      else if (width(cur) > 1) {
-        lines.push(cur);
-        cur = '  ' + item;
-      } else cur += ' ' + item;
-    }
-    lines.push(cur);
-    return lines.flatMap((l) => wrapText(l, spanW)).map(
-      (l) => b('║') + (first ? ' '.repeat(first - 1) + bar : '') + ' ' + pad(clip(l, spanW), spanW) + ' ' + b('║'),
-    );
   };
 
   const out = [line('╔', '═', '╤', '╗'), ...row(columns.map(head), c.bold, { wrap: false }), line('╟', '─', '┼', '╢')];
   for (const r of allRows) {
     if (r === SEPARATOR) out.push(line('╟', '─', '┼', '╢'));
-    else out.push(...row(columns.map((col) => cell(col, r))), ...detail(r));
+    else out.push(...row(columns.map((col) => cell(col, r))));
   }
-
-  const footer = [...allFooter];
   if (footer.length) {
     out.push(line('╟', '─', '┴', '╢'));
     const textW = inner() - 2;
@@ -368,6 +275,41 @@ export function table({ columns: allColumns, rows: allRows, footer: allFooter = 
     out.push(line('╚', '═', '╧', '╝'));
   }
   return out.join('\n');
+}
+
+/**
+ * MySQL-style vertical output:
+ *   *************************** 1. row ***************************
+ *            ID: t27
+ *        Status: ● running
+ *   Description: T-30938 #35 roguelike
+ */
+function records(columns, rows, footer, term) {
+  const labels = columns.map((col) => col.header || ' ');
+  const labelW = Math.max(...labels.map(width));
+  const valueW = Math.max(10, term - labelW - 2);
+  const out = [];
+  rows.forEach((r, n) => {
+    const title = ` ${n + 1}. row `;
+    const side = Math.max(3, Math.min(27, Math.floor((term - width(title)) / 2)));
+    out.push(c.gray('*'.repeat(side) + title + '*'.repeat(side)));
+    columns.forEach((col, i) => {
+      const value = r[col.i] ?? '';
+      const lines = width(value) <= valueW ? [value] : wrapText(value, valueW).map((l) => clip(l, valueW));
+      lines.forEach((l, k) => out.push(`${k ? ' '.repeat(labelW) : c.dim(pad(labels[i], labelW, 'right'))}${k ? '  ' : c.dim(': ')}${l}`));
+    });
+  });
+  if (footer.length) {
+    out.push('');
+    for (const [l, r] of footer) {
+      if (width(l) + width(r) + 2 <= term) out.push(l + (width(r) ? ' '.repeat(Math.max(2, term - width(l) - width(r))) + r : ''));
+      else {
+        out.push(...wrapText(l, term));
+        if (width(r)) out.push(...wrapText(r, term));
+      }
+    }
+  }
+  return out.map((l) => clip(l, term)).join('\n');
 }
 
 /**

@@ -24,8 +24,8 @@ It has no dependencies and needs Node ≥ 22.
 From a release (pick any version on the [releases page](https://github.com/arthurdaquinosilva/tmr/releases)):
 
 ```sh
-gh release download v1.20.3 -R arthurdaquinosilva/tmr -p '*.tgz' -D /tmp
-npm install -g /tmp/tmr-1.20.3.tgz
+gh release download v1.21.0 -R arthurdaquinosilva/tmr -p '*.tgz' -D /tmp
+npm install -g /tmp/tmr-1.21.0.tgz
 ```
 
 From a clone (handy if you want to hack on it, since `git pull` updates the command):
@@ -143,16 +143,18 @@ Sessions that run past midnight are split between the two days. Weekends only sh
 
 Add `--watch` to see the clocks tick every second. The view reloads your data on each tick, so starting, pausing or finishing a task in another terminal shows up right away. Press Ctrl+C to quit.
 
-Every view fits the window and shows everything it shows full-width. Long names and descriptions wrap inside their cell instead of being cut. When the table is too narrow, the least important columns move under their row, labelled; ID, Task and Duration always stay in the table:
+Every view fits the window and shows everything. When a table is too wide for the window, it switches to records, like MySQL's vertical output (`\G`): one block per task, one line per field, with the totals after them:
 
 ```
-║ t3   ●   Traffic Sim    02h 05m 17s    3h 54m   —        ║
-║      ↳ Description lanes · First start 05/12 10:48       ║
-║ t4   ○   Roguelike      02h 00m 00s    4h 00m   ✔ fits   ║
-║      ↳ Due 06/12 23:59 · Left 1d 11h                     ║
+*************************** 1. row ***************************
+         ID: t27
+     Status: ● running
+       Task: Roguelike
+Description: T-30938 #35 roguelike
+First start: 05/12 12:04
+   Duration: 01h 36m 30s
+    Missing: 4h 23m
 ```
-
-With detail lines, the table drops its inner column lines (they would stop at every detail line) and aligns the columns by spacing.
 
 Live views redraw as soon as you resize. Piped output keeps every column unless you set `COLUMNS`.
 
