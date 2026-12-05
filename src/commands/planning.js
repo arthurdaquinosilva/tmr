@@ -1,6 +1,6 @@
 import * as T from '../tasks.js';
 import { InputError, formatSpan, parseDue } from '../time.js';
-import { c, flow, ok, pad, width } from '../ui.js';
+import { c, flow, ok, pad, termWidth, width, wrapText } from '../ui.js';
 import { behindNote, byStatus, forecastText, missingText, name, parseEstimate, parseStatuses, plan, planNotes, planSummary, requireTask, short, showPlan, stamp, targetMs, tid } from './shared.js';
 
 // ───────────────────────── planning ─────────────────────────
@@ -71,7 +71,11 @@ function listPlan(ctx) {
     ok(flow([`  ${pad(c.dim(tid(t)), 4, 'right')}  ${pad(c.bold(t.key), w)}`, pad(due, 11), pad(missing, 16), pad(left, 13), f.due != null ? forecastText(f) : ''], { indent: 8 }));
   }
   const notes = planNotes(forecasts, cfg);
-  if (notes.length) ok(`\n  ${notes.join(c.dim(' · '))}`);
+  if (notes.length) {
+    const text = notes.join(c.dim(' · '));
+    const room = termWidth() - 2;
+    ok('\n' + (room > 10 ? wrapText(text, room) : [text]).map((l) => `  ${l}`).join('\n'));
+  }
 }
 
 /** Show or set a task's deadline (--all: every unfinished task; no task: list them). */

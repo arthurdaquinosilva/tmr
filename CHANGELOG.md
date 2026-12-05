@@ -3,6 +3,21 @@
 All notable changes to this project are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project uses [Semantic Versioning](https://semver.org/).
 
+## [1.22.0] - 2026-12-05
+
+### Added
+
+- `tmr config parallel`: how many tasks you work on at once, for deadline forecasts. The forecast now schedules tasks into that many lanes (earliest deadline first, each to the lane that frees up first) instead of one queue. The default, `auto`, uses the number of timers running right now: several timers ticking together are no longer stacked one after another, and with one timer running (or none, or `exclusive` on) it is one at a time, as before. A number (`1` to `99`) fixes it.
+
+### Changed
+
+- "Won't fit" verdicts say what the forecast assumed: `⚑ won't fit: tasks due first need 3h 59m (2 at once)`, `(one at a time)`. When it matters, `tmr due` and the report footer add `Forecast works 4 tasks at once (the timers running now)`, or point to `tmr config parallel` when tasks queue behind each other.
+
+### Fixed
+
+- Four timers running together, all due at the same time with enough time left each, were reported as `⚑ won't fit: tasks due first need 12h` because their missing hours were added on top of each other. Setting deadlines one by one also gave answers that changed as later tasks got the same deadline (the first one set said it fit, the next ones didn't), which looked like `tmr due <task>` and `tmr due` disagreeing.
+- `tmr due`'s footer notes wrap to the window instead of running past it.
+
 ## [1.21.2] - 2026-12-05
 
 ### Fixed

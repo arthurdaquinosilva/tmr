@@ -19,6 +19,7 @@ const CONFIG_HELP = {
   warnAfter: 'duration  Flag a timer that has run this long without a pause (forgotten?), e.g. 12h (empty = off)',
   threshold: 'duration  Hours each task should get: Missing column, deadline forecasts, ⚑ once reached, e.g. 8h (empty = off)',
   workHours: 'HH:MM-HH:MM  Deadline forecasts only count these hours of each day, e.g. 09:00-18:00 (empty = all day)',
+  parallel: 'auto|number  Tasks you work on at once, for deadline forecasts; auto = the timers running now (1 = one after another)',
   color: 'auto|always|never  Colored output',
 };
 
@@ -47,6 +48,12 @@ function coerceConfig(key, value) {
       const { start, end } = parseWorkHours(value);
       const hm = (min) => `${String(Math.floor(min / 60)).padStart(2, '0')}:${String(min % 60).padStart(2, '0')}`;
       return `${hm(start)}-${hm(end)}`;
+    }
+    case 'parallel': {
+      const v = String(value).trim().toLowerCase();
+      if (v === 'auto') return 'auto';
+      if (!/^\d+$/.test(v) || Number(v) < 1 || Number(v) > 99) throw new InputError('parallel must be auto or a whole number from 1 to 99');
+      return String(Number(v));
     }
     case 'color':
       if (!['auto', 'always', 'never'].includes(value)) throw new InputError('color must be auto, always or never');

@@ -180,7 +180,7 @@ export const COMMANDS = [
       json: { type: 'boolean', desc: 'With no task: the list as JSON' },
     },
     run: cmd.due,
-    examples: ['tmr due api "05/12 18:00"', 'tmr due t3 fri 18:00', 'tmr due api tomorrow', 'tmr due api 3d', 'tmr due api --clear', 'tmr due --all "fri 18:00"', 'tmr due -A tomorrow -s idle', 'tmr due'],
+    examples: ['tmr due api "05/12 18:00"', 'tmr due t3 fri 18:00', 'tmr due api tomorrow', 'tmr due api 3d', 'tmr due api --clear', 'tmr due --all "fri 18:00"', 'tmr due -A tomorrow -s idle', 'tmr due', 'tmr config parallel 2   # forecast 2 tasks worked at once'],
   },
   {
     group: 'Planning',
@@ -287,7 +287,7 @@ export const COMMANDS = [
     summary: 'Show or change settings',
     options: { unset: { type: 'boolean', desc: 'Reset the key to its default' }, json: { type: 'boolean', desc: 'Machine-readable output' } },
     max: 2, run: cmd.config,
-    examples: ['tmr config', 'tmr config exclusive true', 'tmr config rate 50', 'tmr config round --unset'],
+    examples: ['tmr config', 'tmr config exclusive true', 'tmr config rate 50', 'tmr config parallel 2', 'tmr config round --unset'],
   },
   {
     group: 'Setup',

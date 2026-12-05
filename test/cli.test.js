@@ -673,6 +673,73 @@ test('deadlines and targets forecast whether tasks fit, earliest deadline first'
   assert.equal(Object.values(db().tasks).some((x) => x.key === 'x'), false);
 });
 
+/** Each task's verdict, from `tmr due` (the list) and from `tmr due <task>`: they must agree. */
+function verdicts(run, keys) {
+  const list = run('due').out;
+  return keys.map((k) => {
+    const fromList = list.match(new RegExp(`^\\s+t\\d+\\s+${k}\\s.*?((?:✔|⚑) .*?)\\s*$`, 'm'))?.[1];
+    const single = run('due', k).out.match(/Forecast: .* · ((?:✔|⚑) .*?)\s*$/m)?.[1];
+    assert.equal(single, fromList, `${k}: tmr due ${k} and tmr due disagree`);
+    return fromList;
+  });
+}
+
+test('forecast: tasks running together fit side by side (parallel auto)', () => {
+  const { run } = setup();
+  run('config', 'threshold', '6h');
+  // Four timers running at once (exclusive is off), each 4h short of 6h, all due in 7h.
+  for (const k of ['ta', 'tb', 'tc', 'td']) run('start', k, '--at', '2h');
+  run('due', '--all', '7h');
+  const v = verdicts(run, ['ta', 'tb', 'tc', 'td']);
+  assert.deepEqual(v, ['✔ fits', '✔ fits', '✔ fits', '✔ fits']);
+  const list = run('due').out;
+  assert.doesNotMatch(list, /at risk/);
+  assert.match(list, /Forecast works 4 tasks at once \(the timers running now\)/);
+  assert.match(run('report').out, /Forecast works 4 tasks at once/);
+  assert.doesNotMatch(run('report').out, /at risk/);
+});
+
+test('forecast: parallel 2 runs four tasks in two lanes', () => {
+  const { run } = setup();
+  run('config', 'threshold', '6h');
+  for (const k of ['ta', 'tb', 'tc', 'td']) run('start', k, '--at', '2h');
+  run('due', '--all', '7h');
+  assert.match(run('config', 'parallel', '2').out, /parallel = "2"/);
+  const v = verdicts(run, ['ta', 'tb', 'tc', 'td']);
+  assert.deepEqual(v.slice(0, 2), ['✔ fits', '✔ fits']);
+  // The other two wait for a lane: 4h queued ahead of 4h needed, with 7h left. The message says why.
+  for (const x of v.slice(2)) assert.match(x, /^⚑ won't fit: tasks due first need (3h 59m|4h 00m) \(2 at once\)$/);
+  assert.match(run('due').out, /⚑ 2 deadlines at risk · Forecast works 2 tasks at once$/m);
+  assert.equal(run('config', 'parallel', '0').code, 1);
+  assert.equal(run('config', 'parallel', 'two').code, 1);
+  assert.match(run('config', 'parallel', 'AUTO').out, /parallel = "auto"/);
+});
+
+test('forecast: one task at a time by default, as before', () => {
+  const { run } = setup();
+  run('config', 'threshold', '6h');
+  // Not running together (none running): auto means one lane, earliest deadline first.
+  for (const k of ['ta', 'tb', 'tc', 'td']) run('new', k);
+  run('due', '--all', '13h');
+  const v = verdicts(run, ['ta', 'tb', 'tc', 'td']);
+  assert.equal(v[0], '✔ fits');
+  assert.equal(v[1], '✔ fits'); // 6h + 6h of 13h
+  assert.match(v[2], /^⚑ won't fit: tasks due first need 12h 00m \(one at a time\)$/);
+  assert.match(v[3], /^⚑ won't fit: tasks due first need 18h 00m \(one at a time\)$/);
+  assert.match(run('due').out, /Forecast works one task at a time · several at once\? tmr config parallel 2/);
+
+  // parallel 1 keeps one lane even with several timers running.
+  const two = setup();
+  two.run('config', 'threshold', '6h');
+  two.run('config', 'parallel', '1');
+  for (const k of ['ta', 'tb']) two.run('start', k, '--at', '2h');
+  two.run('due', '--all', '7h');
+  const [a, b] = verdicts(two.run, ['ta', 'tb']);
+  assert.equal(a, '✔ fits');
+  assert.match(b, /^⚑ won't fit: tasks due first need (3h 59m|4h 00m) \(one at a time\)$/);
+  assert.match(two.run('due').out, /Forecast works one task at a time \(parallel 1\)/);
+});
+
 test('workHours limits the time a forecast counts', () => {
   const { run } = setup();
   run('config', 'workHours', '9:00-18:00');

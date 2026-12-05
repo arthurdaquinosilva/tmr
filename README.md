@@ -24,8 +24,8 @@ It has no dependencies and needs Node ≥ 22.
 From a release (pick any version on the [releases page](https://github.com/arthurdaquinosilva/tmr/releases)):
 
 ```sh
-gh release download v1.21.2 -R arthurdaquinosilva/tmr -p '*.tgz' -D /tmp
-npm install -g /tmp/tmr-1.21.2.tgz
+gh release download v1.22.0 -R arthurdaquinosilva/tmr -p '*.tgz' -D /tmp
+npm install -g /tmp/tmr-1.22.0.tgz
 ```
 
 From a clone (handy if you want to hack on it, since `git pull` updates the command):
@@ -191,7 +191,7 @@ A date without a time means the end of that day (23:59). Once tasks have a targe
 Task │ Missing │     Due     │    Left │ Forecast
 Docs │ ✔ reached │ 04/12 22:30 │  2h 00m │ ✔ fits
 API  │  6h 00m │ 05/12 01:30 │  5h 00m │ ⚑ won't fit (1h 00m short)
-Web  │  2h 00m │ 05/12 02:30 │  6h 00m │ ⚑ won't fit: tasks due first need 6h 00m
+Web  │  2h 00m │ 05/12 02:30 │  6h 00m │ ⚑ won't fit: tasks due first need 6h 00m (one at a time)
 Big  │  9h 00m │ 05/12 16:30 │ 20h 00m │ ✔ fits
 Late │  8h 00m │ 04/12 18:30 │       — │ ⚑ overdue 2h 00m
 ```
@@ -200,12 +200,14 @@ Late │  8h 00m │ 04/12 18:30 │       — │ ⚑ overdue 2h 00m
 | --- | --- |
 | `✔ fits` | the missing hours fit in the time left, after the tasks due before it |
 | `⚑ won't fit (1h short)` | you need that much more time than you have |
-| `⚑ won't fit: tasks due first need 6h` | it would fit alone, but tasks due earlier take that time first |
+| `⚑ won't fit: tasks due first need 6h (one at a time)` | it would fit alone, but tasks due earlier take that time first; the brackets say how many tasks the forecast assumed you work on at once |
 | `⚑ overdue 2h` | the deadline passed and the task isn't finished |
 | `no target` | set a threshold or a target to get a forecast |
 | `done on time` / `done 1h late` | finished tasks, compared with their deadline |
 
-The forecast assumes you work on one task at a time, earliest deadline first, starting now. That's why Web above doesn't fit: API is due first and needs 6h of its 6h left. A task with nothing missing always fits, and an overdue task is only flagged, so its hours don't count against later deadlines. `tmr st`, `tmr log` and `tmr due` show the same numbers (`6h 00m missing · 5h 00m left · ⚑ won't fit (1h 00m short)`), and the report footer counts the deadlines at risk.
+The forecast works tasks earliest deadline first, starting now, one at a time unless you work on several at once. That's why Web above doesn't fit: API is due first and needs 6h of its 6h left.
+
+If you run several timers together (`exclusive` off), the forecast counts them side by side: by default (`parallel auto`) it works as many tasks at once as there are timers running right now, so four tasks ticking together, each 4h short with 7h left, all fit. With one timer running (or none) that is one at a time. To fix the number instead, set it: `tmr config parallel 2` works every task in two lanes, each task going to the lane that frees up first; `tmr config parallel 1` is always one at a time. When it matters, `tmr due` and the report footer say what the forecast assumed (`Forecast works 4 tasks at once (the timers running now)`). A task with nothing missing always fits, and an overdue task is only flagged, so its hours don't count against later deadlines. `tmr st`, `tmr log` and `tmr due` show the same numbers (`6h 00m missing · 5h 00m left · ⚑ won't fit (1h 00m short)`), and the report footer counts the deadlines at risk.
 
 By default every hour until the deadline counts, nights included. To count only your working hours, set them: `tmr config workHours 09:00-18:00`. Left then shows working time.
 
@@ -233,6 +235,7 @@ tmr config currency R$
 tmr config round 15m           # round each task up in reports
 tmr config threshold 8h        # hours each task should get: Missing column, forecasts, ⚑ once reached ("" = off)
 tmr config workHours 09:00-18:00   # deadline forecasts count only these hours ("" = all day)
+tmr config parallel 2          # deadline forecasts: tasks worked at once (auto = the timers running now)
 tmr config warnAfter 12h       # flag a timer running this long without a pause ("" = off)
 tmr config round --unset       # back to the default
 ```

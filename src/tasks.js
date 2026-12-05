@@ -159,8 +159,9 @@ export function lastActivity(task, now) {
 
 /**
  * Will each task make its deadline? Unfinished tasks with a deadline still ahead
- * are worked one at a time, earliest deadline first, starting now; each needs
- * what is missing to reach its target (tasks without a target add nothing).
+ * are worked earliest deadline first, starting now, in `lanes` tasks at once (1:
+ * one after another); each goes to the lane that frees up first and needs what is
+ * missing to reach its target (tasks without a target add nothing).
  * Overdue tasks are only flagged: their work doesn't count against later ones.
  * `available(from, to)` says how much working time lies between two moments
  * (all of it by default); `target(task)` gives the hours a task should get, or null.
@@ -169,10 +170,12 @@ export function lastActivity(task, now) {
  *   { state, due, target, tracked, remaining, over, left, available, before, slack, late }
  * state: on-track | at-risk | overdue | open (deadline, no target) |
  *        no-due (target only) | on-time | late (finished) | done (finished, no deadline)
- * available: working time until the deadline; before: work of the tasks due earlier.
+ * available: working time until the deadline; before: work queued ahead of it in its lane;
+ * lanes: how many tasks the forecast assumed are worked at once.
  * slack: available - before - remaining (negative = that much short).
  */
-export function forecast(tasks, now, available = (a, b) => Math.max(0, b - a), target = (t) => t.estimate ?? null) {
+export function forecast(tasks, now, available = (a, b) => Math.max(0, b - a), target = (t) => t.estimate ?? null, { lanes = 1 } = {}) {
+  lanes = Math.max(1, Math.floor(lanes) || 1);
   const out = new Map();
   const queue = [];
   for (const t of tasks) {
@@ -192,6 +195,7 @@ export function forecast(tasks, now, available = (a, b) => Math.max(0, b - a), t
       before: null,
       slack: null,
       late: null,
+      lanes,
     };
     out.set(t, f);
     if (t.finishedAt) {
@@ -204,17 +208,18 @@ export function forecast(tasks, now, available = (a, b) => Math.max(0, b - a), t
     else queue.push(f);
   }
   queue.sort((a, b) => a.due - b.due);
-  let work = 0;
+  const load = Array(lanes).fill(0); // work queued in each lane
   for (const f of queue) {
     // An overdue task is flagged on its own; its work doesn't push back every later deadline.
     if (f.due <= now) {
       f.state = 'overdue';
       continue;
     }
-    f.before = work;
-    work += f.remaining ?? 0;
+    const lane = load.indexOf(Math.min(...load));
+    f.before = load[lane];
+    load[lane] += f.remaining ?? 0;
     f.available = available(now, f.due);
-    f.slack = f.available - work;
+    f.slack = f.available - load[lane];
     if (f.target == null) f.state = f.slack < 0 ? 'at-risk' : 'open';
     else if (f.remaining === 0) f.state = 'on-track'; // nothing left to do: it fits whatever comes first
     else f.state = f.slack < 0 ? 'at-risk' : 'on-track';

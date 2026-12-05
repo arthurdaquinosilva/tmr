@@ -267,11 +267,25 @@ export function money(amount, cfg) {
 
 // ───────────────────────── deadlines ─────────────────────────
 
+/**
+ * How many tasks the forecast assumes you work on at once: the parallel setting,
+ * or with "auto" the number of timers running right now (at least 1). With one
+ * running timer at a time (or exclusive on) "auto" is one after another.
+ */
+export function lanes(db) {
+  const p = db.config.parallel;
+  if (p !== 'auto') return Math.max(1, Number(p) || 1);
+  return Math.max(1, Object.values(db.tasks).filter((t) => T.statusOf(t) === T.RUNNING).length);
+}
+
 /** Deadline forecast for every task (see T.forecast), counting only work hours if set. */
 export function plan(ctx) {
   const { db, now } = ctx;
-  return T.forecast(Object.values(db.tasks), now, (a, b) => workTime(a, b, db.config.workHours), (t) => targetMs(t, db.config));
+  return T.forecast(Object.values(db.tasks), now, (a, b) => workTime(a, b, db.config.workHours), (t) => targetMs(t, db.config), { lanes: lanes(db) });
 }
+
+/** The forecast's assumption, for messages: "one at a time", "4 at once". */
+export const lanesText = (n) => (n > 1 ? `${n} at once` : 'one at a time');
 
 export const hasPlan = (t, cfg) => Boolean(t.due || targetMs(t, cfg));
 
@@ -294,11 +308,12 @@ export function forecastText(f, { plain = false } = {}) {
     case 'open':
       return paint(c.dim, 'no target');
     case 'at-risk':
-      // It would fit on its own: the tasks due before it are what take the time.
+      // It would fit on its own: the tasks due before it are what take the time,
+      // given how many tasks the forecast works at once — say which.
       if (f.before > 0 && f.available - (f.remaining ?? 0) >= 0) {
-        return paint(c.red, `⚑ won't fit: tasks due first need ${formatSpan(f.before)}`);
+        return paint(c.red, `⚑ won't fit: tasks due first need ${formatSpan(f.before)} (${lanesText(f.lanes)})`);
       }
-      return paint(c.red, `⚑ won't fit (${formatSpan(-f.slack)} short)`);
+      return paint(c.red, `⚑ won't fit (${formatSpan(-f.slack)} short${f.before > 0 ? `, ${lanesText(f.lanes)}` : ''})`);
     case 'overdue':
       return paint(c.red, `⚑ overdue ${formatSpan(-f.left)}`);
     case 'on-time':
@@ -337,7 +352,14 @@ export function behindNote(forecasts) {
 
 export function planNotes(forecasts, cfg) {
   const behind = behindNote(forecasts);
-  return [behind && c.red(behind), cfg.workHours && c.dim(`Left counts ${cfg.workHours} each day`)].filter(Boolean);
+  const all = [...forecasts.values()];
+  const n = all[0]?.lanes ?? 1;
+  // Say how the forecast schedules work when it matters: several lanes, or tasks queued behind others.
+  const queued = all.some((f) => f.state === 'at-risk' && f.before > 0);
+  let assumption = '';
+  if (n > 1) assumption = `Forecast works ${n} tasks at once${cfg.parallel === 'auto' ? ' (the timers running now)' : ''}`;
+  else if (queued) assumption = `Forecast works one task at a time${cfg.parallel === 'auto' ? '' : ' (parallel 1)'} · several at once? tmr config parallel 2`;
+  return [behind && c.red(behind), assumption && c.dim(assumption), cfg.workHours && c.dim(`Left counts ${cfg.workHours} each day`)].filter(Boolean);
 }
 
 /** Apply --due / --estimate given to new or start. */
