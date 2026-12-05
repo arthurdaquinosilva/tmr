@@ -1,0 +1,64 @@
+{
+  "version": 1,
+  "tasks": {
+    "Database Task": {
+      "key": "Database Task",
+      "description": "index tuning",
+      "createdAt": "2026-12-05T13:54:41.637Z",
+      "finishedAt": null,
+      "sessions": [
+        {
+          "start": "2026-12-05T13:54:41.637Z",
+          "end": "2026-12-05T14:24:41.783Z"
+        }
+      ],
+      "adjustments": [
+        {
+          "ms": -300000,
+          "at": "2026-12-05T14:34:42.415Z",
+          "note": "break"
+        }
+      ]
+    },
+    "Git Task": {
+      "key": "Git Task",
+      "description": "",
+      "createdAt": "2026-12-05T14:34:41.953Z",
+      "finishedAt": null,
+      "sessions": [],
+      "adjustments": [
+        {
+          "ms": 5400000,
+          "at": "2026-12-05T14:34:41.953Z",
+          "note": "meeting"
+        }
+      ]
+    },
+    "Redis Task": {
+      "key": "Redis Task",
+      "description": "",
+      "createdAt": "2026-12-05T14:34:42.148Z",
+      "finishedAt": "2026-12-05T14:34:42.277Z",
+      "sessions": [
+        {
+          "start": "2026-12-05T14:34:42.148Z",
+          "end": "2026-12-05T14:34:42.277Z"
+        }
+      ],
+      "adjustments": []
+    },
+    "Running Task": {
+      "key": "Running Task",
+      "description": "",
+      "createdAt": "2026-12-05T14:32:42.553Z",
+      "finishedAt": null,
+      "sessions": [
+        {
+          "start": "2026-12-05T14:32:42.553Z"
+        }
+      ],
+      "adjustments": []
+    }
+  },
+  "config": {}
+}

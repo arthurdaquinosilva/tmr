@@ -219,9 +219,23 @@ export const COMMANDS = [
   },
   {
     group: 'Editing',
-    name: 'undo', aliases: [], args: '',
-    summary: 'Undo the last change (run again to redo)',
-    max: 0, run: cmd.undo, noDb: true,
+    name: 'undo', aliases: [], args: '[n]',
+    summary: 'Undo the last change, or the last n (run again to go further back)',
+    max: 1, run: cmd.undo, noDb: true,
+    examples: ['tmr undo', 'tmr undo 3', 'tmr history'],
+  },
+  {
+    group: 'Editing',
+    name: 'redo', aliases: [], args: '[n]',
+    summary: 'Redo what undo undid',
+    max: 1, run: cmd.redo, noDb: true,
+  },
+  {
+    group: 'Editing',
+    name: 'history', aliases: ['hist'], args: '',
+    summary: 'The changes you can undo and redo, newest first',
+    options: { json: { type: 'boolean', desc: 'Machine-readable output' } },
+    max: 0, run: cmd.history, noDb: true, readOnly: true,
   },
   // Setup
   {
@@ -322,6 +336,12 @@ function suggest(word) {
   return best && best[1] <= 2 ? best[0] : null;
 }
 
+/** The command as typed, for the undo history: tmr start "Big Task" --at 9:00 */
+function commandLine(argv) {
+  const quote = (a) => (/^[\w@%+=:,./-]+$/.test(a) ? a : `"${a.replace(/(["\\$`])/g, '\\$1')}"`);
+  return ['tmr', ...argv.map(quote)].join(' ');
+}
+
 export async function main(argv) {
   // Global color flags can appear anywhere.
   let colorFlag;
@@ -375,7 +395,7 @@ export async function main(argv) {
       }
       const ctx = { db, values: parsed.values, positionals: parsed.positionals, now: Date.now(), dirty: false };
       await command.run(ctx);
-      if (ctx.dirty) save(db);
+      if (ctx.dirty) save(db, { command: commandLine(argv) });
     };
     // Writers hold a lock for the whole read-modify-write so concurrent runs can't lose data.
     await (command.readOnly ? execute() : withLock(execute));

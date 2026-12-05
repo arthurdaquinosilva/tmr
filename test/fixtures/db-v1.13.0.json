@@ -1,0 +1,79 @@
+{
+  "version": 2,
+  "nextId": 5,
+  "tasks": {
+    "Database Task": {
+      "id": 1,
+      "key": "Database Task",
+      "description": "index tuning",
+      "createdAt": "2026-12-05T13:54:44.395Z",
+      "finishedAt": null,
+      "due": null,
+      "estimate": null,
+      "sessions": [
+        {
+          "start": "2026-12-05T13:54:44.395Z",
+          "end": "2026-12-05T14:24:44.530Z"
+        }
+      ],
+      "adjustments": [
+        {
+          "ms": -300000,
+          "at": "2026-12-05T14:34:45.096Z",
+          "note": "break"
+        }
+      ]
+    },
+    "Git Task": {
+      "id": 2,
+      "key": "Git Task",
+      "description": "",
+      "createdAt": "2026-12-05T14:34:44.668Z",
+      "finishedAt": null,
+      "due": null,
+      "estimate": null,
+      "sessions": [],
+      "adjustments": [
+        {
+          "ms": 5400000,
+          "at": "2026-12-05T14:34:44.668Z",
+          "note": "meeting"
+        }
+      ]
+    },
+    "Redis Task": {
+      "id": 3,
+      "key": "Redis Task",
+      "description": "",
+      "createdAt": "2026-12-05T14:34:44.809Z",
+      "finishedAt": "2026-12-05T14:34:44.954Z",
+      "due": null,
+      "estimate": null,
+      "sessions": [
+        {
+          "start": "2026-12-05T14:34:44.809Z",
+          "end": "2026-12-05T14:34:44.954Z"
+        }
+      ],
+      "adjustments": []
+    },
+    "Running Task": {
+      "id": 4,
+      "key": "Running Task",
+      "description": "",
+      "createdAt": "2026-12-05T14:32:45.239Z",
+      "finishedAt": null,
+      "due": null,
+      "estimate": null,
+      "sessions": [
+        {
+          "start": "2026-12-05T14:32:45.239Z"
+        }
+      ],
+      "adjustments": []
+    }
+  },
+  "config": {
+    "threshold": "8h"
+  }
+}

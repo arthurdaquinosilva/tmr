@@ -24,8 +24,8 @@ It has no dependencies and needs Node ≥ 22.
 From a release (pick any version on the [releases page](https://github.com/arthurdaquinosilva/tmr/releases)):
 
 ```sh
-gh release download v1.14.0 -R arthurdaquinosilva/tmr -p '*.tgz' -D /tmp
-npm install -g /tmp/tmr-1.14.0.tgz
+gh release download v1.15.0 -R arthurdaquinosilva/tmr -p '*.tgz' -D /tmp
+npm install -g /tmp/tmr-1.15.0.tgz
 ```
 
 From a clone (handy if you want to hack on it, since `git pull` updates the command):
@@ -66,7 +66,10 @@ tmr add api 1h "meeting"       # log time without a timer
 tmr sub api 15m "long lunch"
 tmr add --all 30m "standup"    # same time on every unfinished task (-A)
 tmr sub -A 1h -s running       # only the running ones; all or nothing
-tmr undo                       # undo the last change (run again to redo)
+tmr undo                       # undo the last change; again to go further back
+tmr undo 3                     # the last 3 changes at once
+tmr redo                       # put back what undo took away
+tmr history                    # every change you can undo, with the command that made it
 ```
 
 ## Reports
@@ -188,7 +191,7 @@ echo 'source <(tmr completion bash)' >> ~/.bashrc
 
 - **Location:** `~/.config/tmr/db.json`. It honours `XDG_CONFIG_HOME`, and you can set `TMR_HOME` to use another folder.
 - **Safe writes:** writes are atomic, and a lock stops two `tmr` processes from overwriting each other.
-- **Undo:** every change keeps the previous version in `db.json.bak`, which is what `tmr undo` restores.
+- **Undo:** the last 100 changes are kept in `history/`, each labelled with the command that made it (`tmr history`). The previous version is also in `db.json.bak`.
 - **Privacy:** the file can only be read by your user.
 - **Plain JSON:** the file is easy to back up, sync or inspect.
 
@@ -205,8 +208,9 @@ Color is turned off automatically when output isn't a terminal. You can also tur
 ## Development
 
 ```sh
-npm test          # node:test, no dependencies
-npm run check     # syntax check
+npm install       # dev tools only (ESLint, TypeScript); tmr itself has no dependencies
+npm test          # node:test
+npm run verify    # lint + type check + tests, what CI runs
 TMR_HOME=/tmp/tmr-dev node bin/tmr.js start test   # play without touching your data
 ```
 

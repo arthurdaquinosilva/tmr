@@ -2,7 +2,7 @@
 
 import * as T from '../tasks.js';
 import { assignIds, load } from '../store.js';
-import { InputError, formatDate, formatDuration, formatSpan, formatTime, parseBound, parseDay, parseDue, parseDuration, startOfDay, workTime } from '../time.js';
+import { InputError, addDays, formatDate, formatDuration, formatSpan, formatTime, parseBound, parseDay, parseDue, parseDuration, startOfDay, workTime } from '../time.js';
 import { c, clip, ok, statusIcon, termWidth } from '../ui.js';
 
 export const dur = (ms) => formatDuration(ms);
@@ -120,7 +120,7 @@ export function parseRange(values, now, cfg) {
   const since = values.since ? parseBound(values.since, now, cfg.dateFormat) : null;
   const until = values.until ? parseBound(values.until, now, cfg.dateFormat) : null;
   const from = since ? since.t : null;
-  const to = until ? (until.exact ? until.t : until.t + 86_400_000) : null;
+  const to = until ? (until.exact ? until.t : addDays(until.t, 1)) : null;
   if (from != null && to != null && to <= from) throw new InputError('--until must be after --since');
   const show = (b, t) => formatDate(t, cfg.dateFormat) + (b.exact ? ` ${formatTime(t)}` : '');
   const label = [since && `since ${show(since, from)}`, until && `until ${show(until, until.exact ? to : to - 1)}`].filter(Boolean).join(' ');

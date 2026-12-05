@@ -3,6 +3,26 @@
 All notable changes to this project are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project uses [Semantic Versioning](https://semver.org/).
 
+## [1.15.0] - 2026-12-05
+
+### Changed
+
+- `tmr undo` goes back as far as you need: the last 100 changes are kept, so running it again keeps undoing instead of redoing. `tmr undo 3` undoes three at once, and each undo says which command it reverted: `↶ Undid tmr rm --all -y`.
+
+### Added
+
+- `tmr redo [n]` puts back what undo took away (until you make a new change).
+- `tmr history` lists the changes you can undo and redo, newest first, with the command that made each (`--json` too).
+
+### Fixed
+
+- `yesterday`, `week`, `7d` and the end of an `--until` day were an hour off on a daylight-saving change, so `--until` could miss the last hour of that day.
+
+### Internal
+
+- The commands are split by area into `src/commands/`. ESLint and a TypeScript check (`tsc --checkJs`) run in CI, as dev-only dependencies.
+- Tests read real data files written by tmr 1.0.0, 1.4.0, 1.9.0 and 1.13.0, and check DST handling in a time zone that has it.
+
 ## [1.14.0] - 2026-12-05
 
 ### Changed

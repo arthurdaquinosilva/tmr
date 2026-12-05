@@ -1,9 +1,9 @@
 import readline from 'node:readline/promises';
 
 import * as T from '../tasks.js';
-import { load, swapWithBackup } from '../store.js';
+import { HISTORY_SIZE, load, readHistory, travel } from '../store.js';
 import { InputError, formatDate, formatTime, parseDuration } from '../time.js';
-import { c, ok, statusIcon } from '../ui.js';
+import { c, clip, ok, pad, statusIcon, termWidth } from '../ui.js';
 import { addTask, byStatus, findTask, name, parseStatuses, requireTask, select, short, taskKey, tid } from './shared.js';
 
 // ───────────────────────── editing ─────────────────────────
@@ -134,10 +134,55 @@ export async function remove(ctx) {
   ctx.dirty = true;
 }
 
-export function undo(_ctx) {
-  const when = swapWithBackup();
+function steps(ctx) {
+  const n = ctx.positionals[0] ?? '1';
+  if (!/^\d+$/.test(n) || Number(n) < 1) throw new InputError(`"${n}" is not a number of changes. Use: tmr undo 3`);
+  return Number(n);
+}
+
+function reportTravel(direction, done) {
   const db = load();
   const n = Object.keys(db.tasks).length;
-  ok(`${c.green('↶')} Restored the version saved at ${formatTime(when)} ${c.dim(`(${n} task${n === 1 ? '' : 's'})`)}`);
-  ok(c.dim('  Run `tmr undo` again to redo.'));
+  const verb = direction === 'undo' ? `${c.green('↶')} Undid` : `${c.green('↷')} Redid`;
+  for (const e of done) {
+    ok(`${verb} ${e.command ? c.bold(e.command) : 'the last change'} ${c.dim(`· made ${formatDate(e.at, db.config.dateFormat)} ${formatTime(e.at)}`)}`);
+  }
+  const h = readHistory();
+  const next = direction === 'undo' ? `tmr redo${done.length > 1 ? ` ${done.length}` : ''} reverts it` : `${h.redo.length} more to redo`;
+  ok(c.dim(`  ${n} task${n === 1 ? '' : 's'} now · ${next}`));
+}
+
+export function undo(ctx) {
+  reportTravel('undo', travel('undo', steps(ctx)));
+}
+
+export function redo(ctx) {
+  reportTravel('redo', travel('redo', steps(ctx)));
+}
+
+/** List the undo and redo stacks, newest first. */
+export function history(ctx) {
+  const h = readHistory();
+  const cfg = (() => {
+    try {
+      return load().config;
+    } catch {
+      return { dateFormat: 'dd/mm' };
+    }
+  })();
+  if (ctx.values.json) {
+    const row = ({ at, command }) => ({ at: new Date(at).toISOString(), command });
+    process.stdout.write(JSON.stringify({ undo: h.undo.toReversed().map(row), redo: h.redo.toReversed().map(row) }, null, 2) + '\n');
+    return;
+  }
+  if (!h.undo.length && !h.redo.length) return void ok(c.dim('No changes yet. Every change you make can be undone with tmr undo.'));
+  const when = (at) => `${formatDate(at, cfg.dateFormat)} ${formatTime(at)}`;
+  if (h.redo.length) {
+    ok(c.bold('Redo') + c.dim(' (tmr redo [n])'));
+    h.redo.forEach((e, i) => ok(clip(`  ${c.dim(pad(String(h.redo.length - i), 3, 'right'))}  ${c.dim(when(e.at))}  ${c.dim(e.command || '(unknown)')}`, termWidth())));
+    ok('');
+  }
+  ok(c.bold('Undo') + c.dim(` (tmr undo [n], newest first, up to ${HISTORY_SIZE})`));
+  if (!h.undo.length) ok(c.dim('  nothing'));
+  h.undo.toReversed().forEach((e, i) => ok(clip(`  ${c.dim(pad(String(i + 1), 3, 'right'))}  ${c.dim(when(e.at))}  ${e.command || c.dim('(unknown)')}`, termWidth())));
 }

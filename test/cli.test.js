@@ -145,15 +145,70 @@ test('concurrent writers never lose data', async () => {
   assert.equal(Object.keys(db().tasks).length, 12);
 });
 
-test('undo restores the previous version, and redo', () => {
-  const { run, db } = setup();
+test('undo goes back many changes, redo goes forward, history lists them', () => {
+  const { run, db, home } = setup();
   assert.match(run('undo').err, /Nothing to undo/);
   run('add', 'a', '1m');
   run('add', 'b', '1m');
+  run('add', 'c', '1m', 'some note');
+  run('rm', '--all', '-y');
+  const keys = () => Object.keys(db().tasks).sort();
+
+  let h = JSON.parse(run('history', '--json').out);
+  assert.deepEqual(h.undo.map((e) => e.command), ['tmr rm --all -y', 'tmr add c 1m "some note"', 'tmr add b 1m']);
+
+  assert.match(run('undo').out, /Undid tmr rm --all -y/);
+  assert.deepEqual(keys(), ['a', 'b', 'c']);
+  run('undo'); // repeated undo keeps going back
+  assert.deepEqual(keys(), ['a', 'b']);
+  assert.match(run('undo', '5').out, /Undid tmr add b 1m/); // stops at the oldest change it has
+  assert.deepEqual(keys(), ['a']);
+  assert.match(run('undo').err, /Nothing to undo/);
+
+  assert.match(run('redo', '2').out, /Redid tmr add b 1m[\s\S]*Redid tmr add c 1m/);
+  assert.deepEqual(keys(), ['a', 'b', 'c']);
+  h = JSON.parse(run('history', '--json').out);
+  assert.equal(h.redo.length, 1);
+
+  run('add', 'd', '1m'); // a new change drops what was left to redo
+  assert.match(run('redo').err, /Nothing to redo/);
+  assert.deepEqual(keys(), ['a', 'b', 'c', 'd']);
+  assert.match(run('undo', 'x').err, /not a number/);
+
+  // Snapshots are private, and the index only names files inside the history folder.
+  const files = fs.readdirSync(path.join(home, 'history'));
+  assert.ok(files.includes('index.json'));
+  if (process.platform !== 'win32') {
+    for (const f of files) assert.equal(fs.statSync(path.join(home, 'history', f)).mode & 0o077, 0);
+  }
+});
+
+test('undo keeps at most HISTORY_SIZE changes', async () => {
+  const { home } = setup();
+  const prev = process.env.TMR_HOME;
+  process.env.TMR_HOME = home;
+  try {
+    const store = await import('../src/store.js');
+    const db = store.load();
+    for (let i = 0; i < store.HISTORY_SIZE + 5; i++) {
+      db.tasks[`t-${i}`] = { key: `task ${i}`, id: null, description: '', createdAt: new Date().toISOString(), finishedAt: null, due: null, estimate: null, sessions: [], adjustments: [] };
+      store.save(db, { command: `change ${i}` });
+    }
+    const h = store.readHistory();
+    assert.equal(h.undo.length, store.HISTORY_SIZE);
+    assert.equal(fs.readdirSync(path.join(home, 'history')).length, store.HISTORY_SIZE + 1); // + index.json
+  } finally {
+    process.env.TMR_HOME = prev;
+  }
+});
+
+test('data from before the history: undo falls back to db.json.bak', () => {
+  const { run, db, home } = setup();
+  run('add', 'a', '1m');
+  run('add', 'b', '1m');
+  fs.rmSync(path.join(home, 'history'), { recursive: true });
   run('undo');
   assert.deepEqual(Object.keys(db().tasks), ['a']);
-  run('undo');
-  assert.deepEqual(Object.keys(db().tasks).sort(), ['a', 'b']);
 });
 
 test('status --short and --json', () => {
@@ -736,3 +791,43 @@ test('narrow terminals: tables hide columns and lines never wrap', () => {
   // Piped output with no COLUMNS keeps every column.
   assert.match(run('report').out, /First start/);
 });
+
+// Real data files written by old releases (see test/fixtures/README.md). Every
+// new version must read them, keep every second of tracked time, and undo back to them.
+for (const version of ['1.0.0', '1.4.0', '1.9.0', '1.13.0']) {
+  test(`reads data written by tmr ${version}`, () => {
+    const { home, run, db } = setup();
+    const fixture = fileURLToPath(new URL(`./fixtures/db-v${version}.json`, import.meta.url));
+    const original = fs.readFileSync(fixture, 'utf8');
+    fs.writeFileSync(path.join(home, 'db.json'), original);
+
+    const raw = JSON.parse(original);
+    const rows = JSON.parse(run('export').out);
+    assert.equal(rows.length, Object.keys(raw.tasks).length);
+    assert.deepEqual(rows.map((r) => r.id).sort(), ['t1', 't2', 't3', 't4']);
+    const byKey = Object.fromEntries(rows.map((r) => [r.key, r]));
+    assert.equal(byKey['Database Task'].status, 'paused');
+    assert.equal(byKey['Database Task'].description, 'index tuning');
+    assert.equal(byKey['Git Task'].status, 'idle');
+    assert.equal(byKey['Redis Task'].status, 'finished');
+    assert.equal(byKey['Running Task'].status, 'running');
+
+    // Same seconds as the raw sessions and adjustments add up to.
+    for (const [key, t] of Object.entries(raw.tasks)) {
+      const sessions = t.sessions.reduce((s, x) => s + ((x.end ? Date.parse(x.end) : Date.now()) - Date.parse(x.start)), 0);
+      const adjust = (t.adjustments ?? []).reduce((s, a) => s + a.ms, 0);
+      const want = Math.floor((sessions + adjust) / 1000);
+      assert.ok(Math.abs(byKey[key].seconds - want) <= 2, `${key}: ${byKey[key].seconds}s, expected ${want}s`);
+    }
+
+    for (const cmd of [['report'], ['status', '-A'], ['log', 'Database Task'], ['due'], ['export', '-f', 'csv'], ['export', '-f', 'md']]) {
+      assert.equal(run(...cmd).code, 0, `tmr ${cmd.join(' ')}`);
+    }
+
+    // The first write upgrades the file; undo gives back the old file exactly.
+    assert.equal(run('add', 'Git Task', '1m').code, 0);
+    assert.equal(db().version, 2);
+    assert.equal(run('undo').code, 0);
+    assert.equal(fs.readFileSync(path.join(home, 'db.json'), 'utf8'), original);
+  });
+}

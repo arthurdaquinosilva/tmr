@@ -92,6 +92,15 @@ export function startOfDay(t) {
   return d.getTime();
 }
 
+/**
+ * Midnight n calendar days after (or before) the day of t. Days are not always
+ * 24h long: on a daylight-saving change one is 23h or 25h.
+ */
+export function addDays(t, n) {
+  const d = new Date(t);
+  return new Date(d.getFullYear(), d.getMonth(), d.getDate() + n).getTime();
+}
+
 function parseCalendarDate(s, fmt) {
   // 2026-11-21
   let m = s.match(/^(\d{4})-(\d{1,2})-(\d{1,2})$/);
@@ -114,17 +123,17 @@ export function parseDay(input, now, fmt) {
   const s = String(input).trim().toLowerCase();
   const today = startOfDay(now);
   if (s === 'today') return today;
-  if (s === 'yesterday') return today - DAY;
+  if (s === 'yesterday') return addDays(today, -1);
   if (s === 'week') {
     const dow = (new Date(today).getDay() + 6) % 7; // monday = 0
-    return today - dow * DAY;
+    return addDays(today, -dow);
   }
   if (s === 'month') {
     const d = new Date(today);
     return new Date(d.getFullYear(), d.getMonth(), 1).getTime();
   }
   const rel = s.match(/^(\d+)d$/);
-  if (rel) return today - +rel[1] * DAY;
+  if (rel) return addDays(today, -rel[1]);
   const cal = parseCalendarDate(s, fmt);
   if (cal != null && !Number.isNaN(cal)) return cal;
   throw new InputError(`Invalid date "${input}". Use today, yesterday, week, month, 7d, 2026-11-01 or 21/11`);
@@ -215,15 +224,15 @@ export function parseDue(input, now, fmt = 'dd/mm') {
   if (!day) {
     if (hh == null) throw bad();
     const t = at(now);
-    return t <= now ? at(startOfDay(now) + DAY + 3_600_000) : t; // +1h keeps DST from landing on the same day
+    return t <= now ? at(addDays(now, 1)) : t;
   }
   if (day === 'today') return at(now);
-  if (day === 'tomorrow') return at(startOfDay(now) + DAY + 3_600_000);
+  if (day === 'tomorrow') return at(addDays(now, 1));
   const wd = day.length >= 3 ? WEEKDAYS.findIndex((w) => w.startsWith(day)) : -1;
   if (wd >= 0) {
     const ahead = (wd - new Date(now).getDay() + 7) % 7;
-    let t = at(startOfDay(now) + ahead * DAY + 3_600_000);
-    if (t <= now) t = at(startOfDay(now) + 7 * DAY + 3_600_000);
+    let t = at(addDays(now, ahead));
+    if (t <= now) t = at(addDays(now, 7));
     return t;
   }
   const cal = parseCalendarDate(day, fmt);
@@ -267,7 +276,7 @@ export function workTime(from, to, spec) {
   if (!spec) return to - from;
   const { start, end } = parseWorkHours(spec);
   let total = 0;
-  for (let day = startOfDay(from); day < to; day = startOfDay(day + DAY + 3_600_000)) {
+  for (let day = startOfDay(from); day < to; day = addDays(day, 1)) {
     const d = new Date(day);
     const a = new Date(d.getFullYear(), d.getMonth(), d.getDate(), 0, start).getTime();
     const b = new Date(d.getFullYear(), d.getMonth(), d.getDate(), 0, end).getTime();

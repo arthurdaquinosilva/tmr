@@ -123,17 +123,104 @@ function writeAtomic(file, text) {
   fs.renameSync(tmp, file);
 }
 
-/** Atomic write; the previous version is kept as db.json.bak (used by `tmr undo`). */
-export function save(db) {
+// ───────────────────────── history (undo / redo) ─────────────────────────
+
+/** How many changes `tmr undo` can go back. */
+export const HISTORY_SIZE = 100;
+
+const historyDir = () => path.join(dataDir(), 'history');
+const historyIndex = () => path.join(historyDir(), 'index.json');
+
+/**
+ * The undo and redo stacks, oldest first. Each entry is a snapshot of db.json
+ * as it was before (undo) or after (redo) the change made by `command`:
+ *   { file, at, command }   file is relative to the history folder.
+ */
+export function readHistory() {
+  try {
+    const data = JSON.parse(fs.readFileSync(historyIndex(), 'utf8'));
+    const valid = (e) => e && typeof e.file === 'string' && /^[\w.-]+$/.test(e.file) && Number.isFinite(e.at);
+    return { undo: (data.undo ?? []).filter(valid), redo: (data.redo ?? []).filter(valid) };
+  } catch {
+    return { undo: [], redo: [] };
+  }
+}
+
+function writeHistory(h) {
+  writeAtomic(historyIndex(), JSON.stringify(h, null, 2) + '\n');
+}
+
+let snapSeq = 0;
+/** Copy db.json into the history folder and return the snapshot's file name. */
+function snapshot(at) {
+  fs.mkdirSync(historyDir(), { recursive: true, mode: 0o700 });
+  const file = `${at}-${process.pid}-${snapSeq++}.json`;
+  fs.copyFileSync(dbPath(), path.join(historyDir(), file));
+  fs.chmodSync(path.join(historyDir(), file), 0o600);
+  return file;
+}
+
+const dropSnapshots = (entries) => {
+  for (const e of entries) fs.rmSync(path.join(historyDir(), e.file), { force: true });
+};
+
+/** Put a snapshot back as db.json (atomically). */
+function restore(entry) {
+  const text = fs.readFileSync(path.join(historyDir(), entry.file), 'utf8');
+  writeAtomic(dbPath(), text);
+  fs.rmSync(path.join(historyDir(), entry.file), { force: true });
+}
+
+/**
+ * Atomic write. The version it replaces goes on the undo stack (labelled with
+ * the command that changed it) and also stays in db.json.bak.
+ */
+export function save(db, { command = '' } = {}) {
   const file = dbPath();
   fs.mkdirSync(path.dirname(file), { recursive: true });
   const config = Object.fromEntries(Object.entries(db.config).filter(([k, v]) => DEFAULT_CONFIG[k] !== v));
   assignIds(db);
-  if (fs.existsSync(file)) fs.copyFileSync(file, backupPath());
+  if (fs.existsSync(file)) {
+    const at = Date.now();
+    const h = readHistory();
+    h.undo.push({ file: snapshot(at), at, command });
+    dropSnapshots(h.redo); // a new change makes the undone ones unreachable, like in an editor
+    h.redo = [];
+    dropSnapshots(h.undo.splice(0, Math.max(0, h.undo.length - HISTORY_SIZE)));
+    writeHistory(h);
+    fs.copyFileSync(file, backupPath());
+  }
   writeAtomic(file, JSON.stringify({ version: SCHEMA_VERSION, nextId: db.nextId, tasks: db.tasks, config }, null, 2) + '\n');
 }
 
-/** Swap db.json and db.json.bak. Running it twice is a redo. Returns the backup's mtime. */
+/**
+ * Step back (undo) or forward (redo) `steps` changes. Returns the entries that
+ * were applied, most recent first: [{ at, command }].
+ */
+export function travel(direction, steps = 1) {
+  const h = readHistory();
+  const [from, to] = direction === 'undo' ? [h.undo, h.redo] : [h.redo, h.undo];
+  if (!from.length) {
+    // Data from before tmr kept a history: fall back to the single backup once.
+    if (direction === 'undo' && !h.redo.length && fs.existsSync(backupPath()) && !fs.existsSync(historyIndex())) {
+      const at = swapWithBackup();
+      return [{ at, command: '' }];
+    }
+    throw new StoreError(direction === 'undo' ? 'Nothing to undo' : 'Nothing to redo');
+  }
+  const done = [];
+  for (let i = 0; i < steps && from.length; i++) {
+    const entry = from.pop();
+    const now = Date.now();
+    to.push({ file: snapshot(now), at: entry.at, command: entry.command });
+    restore(entry);
+    done.push(entry);
+  }
+  writeHistory(h);
+  return done;
+}
+
+/** Swap db.json and db.json.bak (how undo worked before the history). Returns the backup's mtime. */
 export function swapWithBackup() {
   const file = dbPath();
   const bak = backupPath();
