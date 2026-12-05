@@ -279,7 +279,15 @@ export async function withLock(fn, { timeout = 15_000 } = {}) {
       fs.writeFileSync(lock, String(process.pid), { flag: 'wx', mode: 0o600 });
       break;
     } catch (err) {
-      if (err.code !== 'EEXIST') throw err;
+      // On Windows, a lock file another process is deleting can't be created yet (EPERM):
+      // it is busy, like one that exists.
+      const pendingDelete = process.platform === 'win32' && (err.code === 'EPERM' || err.code === 'EACCES');
+      if (err.code !== 'EEXIST' && !pendingDelete) throw err;
+      if (pendingDelete) {
+        if (Date.now() > deadline) throw err;
+        sleep(25);
+        continue;
+      }
       const info = readLock(lock);
       if (lockIsStale(info)) {
         // Remove only the lock we judged stale: if another process took the lock

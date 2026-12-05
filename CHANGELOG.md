@@ -3,6 +3,12 @@
 All notable changes to this project are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project uses [Semantic Versioning](https://semver.org/).
 
+## [1.21.2] - 2026-12-05
+
+### Fixed
+
+- On Windows, a command could fail with `EPERM ... db.json.lock` when another tmr command was releasing the lock at that moment. tmr now waits and retries, as it does when the lock is held.
+
 ## [1.21.1] - 2026-12-05
 
 ### Changed
