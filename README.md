@@ -24,8 +24,8 @@ It has no dependencies and needs Node ≥ 22.
 From a release (pick any version on the [releases page](https://github.com/arthurdaquinosilva/tmr/releases)):
 
 ```sh
-gh release download v1.13.0 -R arthurdaquinosilva/tmr -p '*.tgz' -D /tmp
-npm install -g /tmp/tmr-1.13.0.tgz
+gh release download v1.14.0 -R arthurdaquinosilva/tmr -p '*.tgz' -D /tmp
+npm install -g /tmp/tmr-1.14.0.tgz
 ```
 
 From a clone (handy if you want to hack on it, since `git pull` updates the command):
@@ -86,6 +86,8 @@ tmr e -f md --since month --rate 80 --round 15m -o invoice.md   # md table with 
 ### Live clocks
 
 Add `--watch` to see the clocks tick every second. The view reloads your data on each tick, so starting, pausing or finishing a task in another terminal shows up right away. Press Ctrl+C to quit.
+
+Every view fits the window. When it's too narrow, the report hides its least important columns first (Last pause, First start, Description…) and lists them under the table; ID, Task and Duration always stay. Live views redraw as soon as you resize. Piped output keeps every column unless you set `COLUMNS`.
 
 ```sh
 tmr st -w                      # running and paused tasks (-A for all)

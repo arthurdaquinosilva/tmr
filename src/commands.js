@@ -23,7 +23,7 @@ import {
   startOfDay,
   workTime,
 } from './time.js';
-import { SEPARATOR, c, ok, pad, statusBadge, statusIcon, table, truncate, warn, width } from './ui.js';
+import { SEPARATOR, c, clip, flow, ok, pad, statusBadge, statusIcon, table, termWidth, truncate, warn, width, wrapText } from './ui.js';
 
 const dur = (ms) => formatDuration(ms);
 
@@ -495,17 +495,28 @@ function renderStatus(ctx) {
       } else {
         detail = c.dim(`last active ${formatAgo(now - T.lastActivity(t, now))}`);
       }
-      const desc = t.description ? '  ' + c.dim(truncate(t.description, 40)) : '';
+      const desc = t.description ? c.dim(truncate(t.description, 40)) : '';
       const f = forecasts.get(t);
       const ftext = f ? planSummary(f) : '';
-      const due = ftext ? `  ${f.due != null ? c.dim(`due ${stamp(f.due, ctx.db.config)} · `) : ''}${ftext}` : '';
-      lines.push(`  ${pad(c.dim(tid(t)), idW, 'right')}  ${pad(statusBadge(st), 10)}  ${pad(c.bold(truncate(t.key, nameW)), nameW)}  ${pad(detail, 24)}  ${durShown(T.totalMs(t, now), ctx.db.config, { task: t })}${due}${desc}`);
+      const due = ftext ? `${f.due != null ? c.dim(`due ${stamp(f.due, ctx.db.config)} · `) : ''}${ftext}` : '';
+      lines.push(
+        flow(
+          [
+            `  ${pad(c.dim(tid(t)), idW, 'right')}  ${pad(statusBadge(st), 10)}  ${pad(c.bold(truncate(t.key, nameW)), nameW)}`,
+            pad(detail, 24),
+            durShown(T.totalMs(t, now), ctx.db.config, { task: t }),
+            due,
+            desc,
+          ],
+          { indent: idW + 4 },
+        ),
+      );
     }
   }
   const today = todayStats(ctx);
   lines.push('');
   const behind = behindNote(forecasts);
-  lines.push(`  ${c.dim('Today')} ${c.bold(dur(today.ms))} ${c.dim(`across ${today.count} task${today.count === 1 ? '' : 's'}`)}${behind ? `  ${c.red(behind)}` : ''}`);
+  lines.push(flow([`  ${c.dim('Today')} ${c.bold(dur(today.ms))} ${c.dim(`across ${today.count} task${today.count === 1 ? '' : 's'}`)}`, behind && c.red(behind)], { indent: 2 }));
   return lines.join('\n');
 }
 
@@ -580,9 +591,12 @@ async function watch(ctx, render) {
   };
   process.on('SIGINT', restore);
   process.on('SIGTERM', restore);
-  for (;;) {
-    out.write('\x1b[H\x1b[2J' + body + '\n\n' + c.dim('  Watching · Ctrl+C to quit') + '\n');
-    await new Promise((r) => setTimeout(r, 1000));
+  // Lines wider than the window would wrap and scroll the frame, so cut them instead.
+  const draw = () => {
+    const frame = `${body}\n\n${c.dim('  Watching · Ctrl+C to quit')}`;
+    out.write('\x1b[H\x1b[2J' + frame.split('\n').map((l) => clip(l, termWidth())).join('\n') + '\n');
+  };
+  const refresh = () => {
     ctx.now = Date.now();
     try {
       ctx.db = load(); // pick up changes made from other terminals
@@ -590,6 +604,16 @@ async function watch(ctx, render) {
     } catch (err) {
       body = c.red(`  ${err.message}`);
     }
+  };
+  // Redraw right away when the window is resized, not on the next tick.
+  out.on('resize', () => {
+    refresh();
+    draw();
+  });
+  for (;;) {
+    draw();
+    await new Promise((r) => setTimeout(r, 1000));
+    refresh();
   }
 }
 
@@ -636,21 +660,28 @@ function renderReport(ctx) {
     return c.dim(`No tasks${filters.length ? ` matching ${filters.join(' · ')}` : ' yet. Start one with: tmr start <task>'}`);
   }
 
+  // On a narrow terminal, columns go in `drop` order (highest first); Status shrinks to its icon.
   const columns = [
     { header: 'ID', align: 'right' },
-    { header: 'Status' },
+    { header: 'Status', compact: { at: 8, header: '', cell: (v) => v.replace(/ \w+/, '') } },
     { header: 'Task', max: 32, flex: true, min: 10 },
-    { header: 'Description', max: 40, flex: true, min: 8 },
-    { header: 'First start', align: 'center' },
-    { header: 'Last pause', align: 'center' },
+    { header: 'Description', max: 40, flex: true, min: 8, drop: 7 },
+    { header: 'First start', align: 'center', drop: 9 },
+    { header: 'Last pause', align: 'center', drop: 10 },
     { header: 'Duration', align: 'right' },
   ];
-  if (rate) columns.push({ header: 'Amount', align: 'right' });
+  if (rate) columns.push({ header: 'Amount', align: 'right', drop: 5 });
   const forecasts = plan(ctx);
   const targeted = tasks.some((t) => targetMs(t, cfg));
   const dated = tasks.some((t) => t.due);
-  if (targeted) columns.push({ header: 'Missing', align: 'right' });
-  if (dated) columns.push({ header: 'Due', align: 'center' }, { header: 'Left', align: 'right' }, { header: 'Forecast' });
+  if (targeted) columns.push({ header: 'Missing', align: 'right', drop: 3 });
+  if (dated) {
+    columns.push(
+      { header: 'Due', align: 'center', drop: 6 },
+      { header: 'Left', align: 'right', drop: 4 },
+      { header: 'Forecast', flex: true, min: 10, drop: 2 },
+    );
+  }
 
   let total = 0;
   const rows = tasks.map((t) => {
@@ -721,7 +752,7 @@ function renderLog(ctx) {
     `${task.sessions.length} session${task.sessions.length === 1 ? '' : 's'}`,
     task.finishedAt && `finished ${formatDate(task.finishedAt, cfg.dateFormat)} ${formatTime(new Date(task.finishedAt).getTime())}`,
   ].filter(Boolean);
-  lines.push(c.dim(meta.join(' · ')));
+  lines.push(...wrapText(c.dim(meta.join(' · ')), termWidth()));
   if (hasPlan(task, cfg)) {
     const f = plan(ctx).get(task);
     const parts = [
@@ -730,7 +761,7 @@ function renderLog(ctx) {
       f.target && (f.remaining ? `${short(f.remaining)} missing` : 'target reached'),
     ].filter(Boolean);
     const ftext = task.due ? [f.available != null && f.state !== 'overdue' && `${formatSpan(f.available)} left`, forecastText(f)].filter(Boolean).join(c.dim(' · ')) : '';
-    lines.push(c.dim(parts.join(' · ')) + (ftext ? ` ${c.dim('·')} ${ftext}` : ''));
+    lines.push(...wrapText(c.dim(parts.join(' · ')) + (ftext ? ` ${c.dim('·')} ${ftext}` : ''), termWidth()));
   }
   lines.push('');
 
@@ -768,10 +799,10 @@ function renderLog(ctx) {
     { header: '#', align: 'right' },
     { header: 'Date', align: 'center' },
     { header: 'Start', align: 'center' },
-    { header: 'End', align: 'center' },
+    { header: 'End', align: 'center', drop: 2 },
     { header: 'Duration', align: 'right' },
   ];
-  if (hasNotes) columns.push({ header: 'Note', max: 40, flex: true });
+  if (hasNotes) columns.push({ header: 'Note', max: 40, flex: true, drop: 3 });
   else rows.forEach((r) => r.pop());
 
   const total = T.totalMs(task, now);
@@ -956,7 +987,7 @@ function setAll(ctx, { field, what, parse, show }) {
     const w = Math.min(32, Math.max(...targets.map((t) => width(t.key))));
     for (const t of targets) {
       const f = forecasts.get(t);
-      ok(`  ${pad(c.dim(tid(t)), 4, 'right')}  ${pad(c.bold(truncate(t.key, w)), w)}  ${(f && planSummary(f)) || missingText(t, ctx)}`);
+      ok(flow([`  ${pad(c.dim(tid(t)), 4, 'right')}  ${pad(c.bold(truncate(t.key, w)), w)}`, (f && planSummary(f)) || missingText(t, ctx)], { indent: 8 }));
     }
     const behind = behindNote(forecasts);
     if (behind) ok(`  ${c.red(behind)}`);
@@ -976,7 +1007,7 @@ function listPlan(ctx) {
     const due = f.due != null ? stamp(f.due, cfg) : c.dim('no deadline');
     const missing = f.target ? (f.remaining ? `${short(f.remaining)} missing` : c.green('✔ reached')) : c.dim('no target');
     const left = f.due != null ? (f.state === 'overdue' ? '' : `${formatSpan(f.available)} left`) : '';
-    ok(`  ${pad(c.dim(tid(t)), 4, 'right')}  ${pad(c.bold(truncate(t.key, w)), w)}  ${pad(due, 11)}  ${pad(missing, 16)}  ${pad(left, 13)}  ${f.due != null ? forecastText(f) : ''}`);
+    ok(flow([`  ${pad(c.dim(tid(t)), 4, 'right')}  ${pad(c.bold(truncate(t.key, w)), w)}`, pad(due, 11), pad(missing, 16), pad(left, 13), f.due != null ? forecastText(f) : ''], { indent: 8 }));
   }
   const notes = planNotes(forecasts, cfg);
   if (notes.length) ok(`\n  ${notes.join(c.dim(' · '))}`);

@@ -10,17 +10,19 @@ const BIN = fileURLToPath(new URL('../bin/tmr.js', import.meta.url));
 
 function setup() {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'tmr-test-'));
-  const run = (...args) => {
-    const r = spawnSync(process.execPath, [BIN, ...args], { env: { ...process.env, TMR_HOME: home, NO_COLOR: '1' }, encoding: 'utf8' });
+  // COLUMNS is cleared so a value exported by the shell can't change the layout.
+  const runWith = (env, ...args) => {
+    const r = spawnSync(process.execPath, [BIN, ...args], { env: { ...process.env, TMR_HOME: home, NO_COLOR: '1', COLUMNS: '', ...env }, encoding: 'utf8' });
     return { code: r.status, out: r.stdout, err: r.stderr };
   };
+  const run = (...args) => runWith({}, ...args);
   const runAsync = (...args) =>
     new Promise((resolve) => {
-      const child = spawn(process.execPath, [BIN, ...args], { env: { ...process.env, TMR_HOME: home, NO_COLOR: '1' } });
+      const child = spawn(process.execPath, [BIN, ...args], { env: { ...process.env, TMR_HOME: home, NO_COLOR: '1', COLUMNS: '' } });
       child.on('close', (code) => resolve(code));
     });
   const db = () => JSON.parse(fs.readFileSync(path.join(home, 'db.json'), 'utf8'));
-  return { home, run, runAsync, db };
+  return { home, run, runWith, runAsync, db };
 }
 
 test('start / pause / resume / finish show up in the report', () => {
@@ -646,7 +648,7 @@ test('due / target --all set every unfinished task; no task lists them', () => {
   assert.equal(Object.values(db().tasks).find((t) => t.key === 'b').estimate, null);
 
   const list = run('due').out;
-  assert.match(list, /t1\s+a\s+.*2h 00m missing\s+\d+h \d\dm left\s+✔ fits/);
+  assert.match(list, /t1\s+a\s+.*2h 00m missing\s+(\d+d \d\dh|\d+h \d\dm) left\s+✔ fits/); // over a day away before 18:00
   assert.match(list, /t2\s+b\s+.*no target/);
 
   assert.equal(run('due', '-A', 'banana').code, 1); // bad input changes nothing
@@ -706,4 +708,31 @@ test('forecast: Left column, why a task will not fit, done and overdue tasks nev
   assert.match(r, /big\s+│.*│ ✔ fits/); // the overdue task's 8h doesn't count against it
   assert.match(r, /late\s+│.*│\s+— │ ⚑ overdue/);
   assert.match(r, /⚑ 3 deadlines at risk/);
+});
+
+test('narrow terminals: tables hide columns and lines never wrap', () => {
+  const { run, runWith } = setup();
+  run('config', 'threshold', '6h');
+  run('new', 'Factory Game', 'conveyor belts and power', '--due', '3d');
+  run('start', 'Traffic Sim', 'lanes', '--at', '30m');
+  const widest = (out) => Math.max(...out.split('\n').map((l) => [...l].length));
+
+  const wide = runWith({ COLUMNS: '200' }, 'report').out;
+  assert.match(wide, /First start/);
+  assert.doesNotMatch(wide, /Hidden to fit/);
+
+  for (const cols of [100, 80, 60, 40]) {
+    for (const args of [['report'], ['status', '-A'], ['due'], ['log', 'Factory Game']]) {
+      const out = runWith({ COLUMNS: String(cols) }, ...args).out;
+      assert.ok(widest(out) <= cols, `tmr ${args.join(' ')} at ${cols} columns is ${widest(out)} wide:\n${out}`);
+    }
+  }
+
+  const narrow = runWith({ COLUMNS: '60' }, 'report').out;
+  assert.match(narrow, /Hidden to fit: Last pause, First start/);
+  assert.match(narrow, /│ ● │ Traffic Sim/); // status shrinks to its icon
+  assert.match(narrow, /Duration/); // the essentials stay
+
+  // Piped output with no COLUMNS keeps every column.
+  assert.match(run('report').out, /First start/);
 });

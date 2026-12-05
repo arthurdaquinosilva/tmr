@@ -3,6 +3,19 @@
 All notable changes to this project are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project uses [Semantic Versioning](https://semver.org/).
 
+## [1.14.0] - 2026-12-05
+
+### Changed
+
+- Output fits narrow terminals instead of wrapping into a mess. When the report or log table is too wide, the least important columns are hidden (Last pause, then First start, Status shrinks to its icon, then Description, Due, Amount, Left, Missing, Forecast), and the footer says which ones: `Hidden to fit: Last pause, First start`. ID, Task and Duration always stay. Footer notes wrap inside the box.
+- `status`, `due` and `log` move what doesn't fit onto an indented line below instead of letting the terminal wrap it.
+- Live views (`--watch`) redraw as soon as the window is resized, and never let a line wrap.
+- `COLUMNS` sets the width to fit, e.g. `COLUMNS=80 tmr r | less`. Piped output without it keeps every column.
+
+### Fixed
+
+- A test of `tmr due` failed when run before 18:00, because "tomorrow 18:00" was then more than a day away.
+
 ## [1.13.0] - 2026-12-04
 
 ### Changed
