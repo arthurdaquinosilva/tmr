@@ -133,7 +133,8 @@ function renderSheet(ctx) {
     s.by === 'tag' && s.tasks.some((t) => t.tags.length > 1) && c.dim('a task with several tags counts in each; totals count it once'),
     rate && c.dim(`${money(rate, cfg)}/h`),
   ].filter(Boolean);
-  return table({ columns, rows: [...rows, SEPARATOR, totalRow], footer: [[notes.join(c.dim(' · ')), '']] });
+  // Wrapping a long task name beats moving days with hours out of the grid.
+  return table({ columns, rows: [...rows, SEPARATOR, totalRow], footer: [[notes.join(c.dim(' · ')), '']], wrapAt: 3 });
 }
 
 function sheetText(ctx, format) {

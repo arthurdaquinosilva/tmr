@@ -192,6 +192,7 @@ export function wrapText(s, max) {
  *     compact  { at, header, cell } a narrower form, used at priority `at` before hiding anything lower
  *   rows:    string[][]  (SEPARATOR draws a line)
  *   footer:  [left, right][]  full-width lines under the rows
+ *   wrapAt:  where wrapping long cells comes among the drop/compact priorities (default 0: last)
  */
 /**
  * @typedef {object} Column
@@ -207,7 +208,10 @@ export function wrapText(s, max) {
 /** Put this in a table's rows to draw a separator line there. */
 export const SEPARATOR = Symbol('separator');
 
-export function table({ columns: allColumns, rows: allRows, footer: allFooter = [] }) {
+/** A cell with nothing to say: blank, — or ·. */
+const isEmpty = (v) => ['', '—', '·'].includes(strip(v).trim());
+
+export function table({ columns: allColumns, rows: allRows, footer: allFooter = [], wrapAt = 0 }) {
   let columns = allColumns.map((col, i) => ({ ...col, i }));
   const rows = allRows.filter((r) => r !== SEPARATOR);
   const term = termWidth();
@@ -232,45 +236,53 @@ export function table({ columns: allColumns, rows: allRows, footer: allFooter = 
 
   const hidden = [];
   if (term) {
-    shrinkFlex((col) => col.min ?? 8);
-    // Still too wide: compact, then hide, the least important columns first.
-    const steps = [];
+    // Too wide: take steps in priority order until it fits. Moving a column under its row
+    // and shortening Status come first; wrapping long text (squeezing flex columns down to
+    // their min) comes at `wrapAt` (default: after everything else), so rows stay one line
+    // as long as possible.
+    let squeeze = false;
+    const fit = () => {
+      w = columns.map(natural);
+      if (squeeze) shrinkFlex((col) => col.min ?? 8);
+    };
+    const steps = [{ p: wrapAt, kind: 'wrap', col: null }];
+    // A column with nothing in it (— in every row) is the first to go, and never comes back.
+    const blank = (col) => rows.every((r) => isEmpty(r[col.i] ?? ''));
     for (const col of columns) {
       if (col.compact) steps.push({ col, p: col.compact.at, kind: 'compact' });
-      if (col.drop) steps.push({ col, p: col.drop, kind: 'hide' });
+      if (col.drop) steps.push({ col, p: blank(col) ? 1000 + col.drop : col.drop, kind: 'hide' });
     }
     steps.sort((a, b) => b.p - a.p);
     const applied = [];
     for (const step of steps) {
       if (total() <= term) break;
-      if (step.kind === 'compact') step.col.compacted = true;
+      if (step.kind === 'wrap') squeeze = true;
+      else if (step.kind === 'compact') step.col.compacted = true;
       else {
         hidden.push(step.col);
         columns = columns.filter((col) => col !== step.col);
       }
-      applied.push(step);
-      w = columns.map(natural);
-      shrinkFlex((col) => col.min ?? 8);
+      if (step.kind !== 'wrap') applied.push(step);
+      fit();
     }
     // Hiding a wide column can free enough room for narrower ones taken out before it:
     // put back what fits, most important first.
     const order = applied.toReversed().sort((a, z) => Number(a.kind === 'compact') - Number(z.kind === 'compact')); // columns before wider headers
     for (const step of order) {
       if (step.kind === 'compact' && hidden.length) continue; // spare room goes to information, not longer headers
+      if (step.kind === 'hide' && blank(step.col)) continue;
       const before = { columns, hidden: [...hidden], compacted: step.col.compacted };
       if (step.kind === 'compact') step.col.compacted = false;
       else {
         hidden.splice(hidden.indexOf(step.col), 1);
         columns = [...columns, step.col].sort((a, z) => a.i - z.i);
       }
-      w = columns.map(natural);
-      shrinkFlex((col) => col.min ?? 8);
+      fit();
       if (total() > term) {
         ({ columns } = before);
         hidden.splice(0, hidden.length, ...before.hidden);
         step.col.compacted = before.compacted;
-        w = columns.map(natural);
-        shrinkFlex((col) => col.min ?? 8);
+        fit();
       }
     }
     // Last resort: squeeze flex columns further.
@@ -302,11 +314,11 @@ export function table({ columns: allColumns, rows: allRows, footer: allFooter = 
     return lines;
   };
   // Columns that didn't fit go under the row, labelled, so nothing is lost: "↳ Due 06/12 · Left 1d 12h".
-  const empty = (v) => ['', '—', '·'].includes(strip(v).trim());
+
   const detail = (r) => {
     const items = hidden
       .toSorted((a, z) => a.i - z.i) // in the table's own column order
-      .filter((col) => !empty(r[col.i] ?? ''))
+      .filter((col) => !isEmpty(r[col.i] ?? ''))
       .map((col) => `${c.dim(col.header)} ${r[col.i]}`);
     if (!items.length) return [];
     const first = columns.length > 1 ? w[0] + 3 : 0; // under the first column: blank, so ids stay easy to scan

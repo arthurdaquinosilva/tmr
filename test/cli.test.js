@@ -19,7 +19,9 @@ function setup() {
   const runAsync = (...args) =>
     new Promise((resolve) => {
       const child = spawn(process.execPath, [BIN, ...args], { env: { ...process.env, TMR_HOME: home, NO_COLOR: '1', COLUMNS: '' } });
-      child.on('close', (code) => resolve(code));
+      let err = '';
+      child.stderr.on('data', (d) => (err += d));
+      child.on('close', (code) => resolve(code === 0 ? 0 : `${code}: ${err}`));
     });
   const db = () => JSON.parse(fs.readFileSync(path.join(home, 'db.json'), 'utf8'));
   return { home, run, runWith, runAsync, db };

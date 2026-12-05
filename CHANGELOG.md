@@ -3,6 +3,17 @@
 All notable changes to this project are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project uses [Semantic Versioning](https://semver.org/).
 
+## [1.20.2] - 2026-12-05
+
+### Changed
+
+- On a narrow window, rows stay one line as long as possible. Moving a column under its row and shortening Status to its icon now come before wrapping long text, so a description no longer turns a row into three lines while Status spends 8 columns on a word its icon already says. The timesheet still wraps a long task name before moving days with hours out of the grid.
+- A column with nothing in it (`—` in every row) is the first to make room, and never takes space back from one with information.
+
+### Fixed
+
+- Two rare races in the data file lock, seen as an occasional failed write when many tmr commands run at once. A process could read a lock its owner had just created and not yet filled in, and crash if the lock was released at that instant. And a process judging a lock stale could delete a newer lock another process had just taken, letting two writers in at once. Locks younger than a second are now never treated as stale, only the exact lock judged stale is removed, and a process only ever releases its own lock.
+
 ## [1.20.1] - 2026-12-05
 
 ### Fixed

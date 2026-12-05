@@ -240,16 +240,29 @@ export function swapWithBackup() {
 
 const sleep = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
 
-function lockIsStale(lock) {
-  let pid;
+/** A lock younger than this is never stale: its owner may have just taken it. */
+const LOCK_GRACE_MS = 1000;
+
+/** The lock's file identity and owner, or null if it is gone. */
+function readLock(lock) {
   try {
-    pid = Number(fs.readFileSync(lock, 'utf8'));
+    const st = fs.statSync(lock);
+    return { ino: st.ino, age: Date.now() - st.mtimeMs, pid: Number(fs.readFileSync(lock, 'utf8')) || 0 };
   } catch {
-    return false; // vanished or unreadable: just retry
+    return null; // released meanwhile: just retry
   }
-  if (!pid) return Date.now() - fs.statSync(lock).mtimeMs > 30_000;
+}
+
+/**
+ * Is the lock left behind by a process that died? Only if it is old enough
+ * (a fresh lock may belong to a process that has not written its pid yet) and its
+ * owner is gone (or, with no pid in it, it is very old).
+ */
+function lockIsStale(info) {
+  if (!info || info.age < LOCK_GRACE_MS) return false;
+  if (!info.pid) return info.age > 30_000;
   try {
-    process.kill(pid, 0);
+    process.kill(info.pid, 0);
     return false;
   } catch (err) {
     return err.code === 'ESRCH';
@@ -267,8 +280,12 @@ export async function withLock(fn, { timeout = 15_000 } = {}) {
       break;
     } catch (err) {
       if (err.code !== 'EEXIST') throw err;
-      if (lockIsStale(lock)) {
-        fs.rmSync(lock, { force: true });
+      const info = readLock(lock);
+      if (lockIsStale(info)) {
+        // Remove only the lock we judged stale: if another process took the lock
+        // in the meantime, the file is a new one (other inode, fresh) and stays.
+        const now = readLock(lock);
+        if (now && now.ino === info.ino && now.pid === info.pid && lockIsStale(now)) fs.rmSync(lock, { force: true });
         continue;
       }
       if (Date.now() > deadline) {
@@ -277,7 +294,10 @@ export async function withLock(fn, { timeout = 15_000 } = {}) {
       sleep(25);
     }
   }
-  const release = () => fs.rmSync(lock, { force: true });
+  // Release only our own lock, never one another process holds.
+  const release = () => {
+    if (readLock(lock)?.pid === process.pid) fs.rmSync(lock, { force: true });
+  };
   process.once('exit', release);
   try {
     return await fn();
