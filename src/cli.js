@@ -202,6 +202,18 @@ export const COMMANDS = [
   },
   {
     group: 'Editing',
+    name: 'edit', aliases: ['ed'], args: '<task> <n|aN>',
+    summary: 'Fix one session (1, 2… from tmr log): move its start/end, or delete it (aN = adjustment)',
+    options: {
+      start: { type: 'string', arg: '<time>', desc: 'New start: 9:00 (that day), "04/12 9:00", 15m (ago)' },
+      end: { type: 'string', arg: '<time>', desc: 'New end; also closes a running session' },
+      delete: { type: 'boolean', desc: 'Delete the session or adjustment' },
+    },
+    min: 2, max: 2, run: cmd.edit,
+    examples: ['tmr log api                      # see the numbers', 'tmr edit api 3 --end 18:00', 'tmr edit t1 2 --start 9:15 --end 12:30', 'tmr edit api 4 --delete', 'tmr edit api a1 --delete'],
+  },
+  {
+    group: 'Editing',
     name: 'tag', aliases: ['tags'], args: '[task] [tags...]',
     summary: 'Tag a task (no task = every tag with its time; filter reports with +tag)',
     options: {

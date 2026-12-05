@@ -164,24 +164,43 @@ export function parseBound(input, now, fmt) {
  * A point in time for --at:
  *   "10:30" (today), "15m" (15 minutes ago), "2026-11-21 10:30"
  */
-export function parseAt(input, now) {
-  const s = String(input).trim();
+/**
+ * A moment in the past, for --at and session edits:
+ *   10:30                 the most recent 10:30 (yesterday's if today's is still ahead),
+ *                         or 10:30 on `base`'s day when a base is given
+ *   yesterday 18:00, today 9:00, 04/12 18:00, "2026-11-21 10:30"
+ *   15m, 1h30m            that long ago
+ */
+export function parseAt(input, now, { base = null, fmt = 'dd/mm' } = {}) {
+  const s = String(input).trim().toLowerCase().replace(/\s+/g, ' ');
+  const bad = () => new InputError(`Invalid time "${input}". Use 10:30, "yesterday 18:00", "04/12 18:00", 15m (= 15 minutes ago) or "2026-11-21 10:30"`);
+  const at = (day, h, m) => {
+    if (+h > 23 || +m > 59) throw bad();
+    const d = new Date(day);
+    d.setHours(+h, +m, 0, 0);
+    return d.getTime();
+  };
   let t;
-  const hm = s.match(/^(\d{1,2}):(\d{2})$/);
-  if (hm) {
-    const d = new Date(now);
-    d.setHours(+hm[1], +hm[2], 0, 0);
-    t = d.getTime();
-  } else if (/^\d{4}-\d{2}-\d{2}[ T]\d{1,2}:\d{2}/.test(s)) {
-    t = new Date(s.replace(' ', 'T')).getTime();
+  let m;
+  if ((m = s.match(/^(\d{1,2}):(\d{2})$/))) {
+    t = at(base ?? now, m[1], m[2]);
+    if (base == null && t > now + 1000) t = at(addDays(now, -1), m[1], m[2]);
+  } else if ((m = s.match(/^(today|yesterday) (\d{1,2}):(\d{2})$/))) {
+    t = at(m[1] === 'today' ? now : addDays(now, -1), m[2], m[3]);
+  } else if ((m = s.match(/^(\d{1,2}\/\d{1,2}(?:\/\d{4})?) (\d{1,2}):(\d{2})$/))) {
+    const day = parseCalendarDate(m[1], fmt);
+    if (day == null || Number.isNaN(day)) throw bad();
+    t = at(day, m[2], m[3]);
+  } else if (/^\d{4}-\d{2}-\d{2}[ t]\d{1,2}:\d{2}/.test(s)) {
+    t = new Date(s.replace(/[ t]/, 'T').toUpperCase()).getTime();
   } else {
     try {
       t = now - parseDuration(s);
     } catch {
-      throw new InputError(`Invalid time "${input}". Use 10:30, 15m (= 15 minutes ago) or "2026-11-21 10:30"`);
+      throw bad();
     }
   }
-  if (Number.isNaN(t)) throw new InputError(`Invalid time "${input}"`);
+  if (Number.isNaN(t)) throw bad();
   if (t > now + 1000) throw new InputError(`"${input}" is in the future`);
   return t;
 }

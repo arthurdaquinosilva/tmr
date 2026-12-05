@@ -929,3 +929,67 @@ test('sheet: hours per task and day, tags, weeks, exports', () => {
   assert.match(run('sheet', '--today').out, /No time tracked today/);
   assert.match(run('sheet', '-o', 'x.csv').err, /--output needs --format/);
 });
+
+test('edit: move a session start/end, delete sessions and adjustments, refuse overlaps', () => {
+  const { run, db } = setup();
+  run('start', 'api', '--at', '2026-11-03 09:00');
+  run('pause', '--at', '2026-11-03 12:00');
+  run('start', 'api', '--at', '2026-11-03 13:00');
+  run('pause', '--at', '2026-11-03 17:00');
+  run('start', 'api', '--at', '2026-11-03 22:00');
+  run('pause', '--at', '2026-11-03 23:00');
+  run('add', 'api', '30m', 'call');
+  const s = () => Object.values(db().tasks)[0].sessions;
+  assert.match(run('log', 'api').out, /║ a1 │/);
+
+  run('edit', 'api', '1', '--start', '9:30'); // a clock time means the session's own day
+  assert.equal(new Date(s()[0].start).getHours(), 9);
+  assert.equal(new Date(s()[0].start).getMinutes(), 30);
+  assert.equal(new Date(s()[0].start).getDate(), 3);
+  run('edit', 'api', '3', '--end', '1:15'); // before its start: the next day
+  assert.equal(new Date(s()[2].end).getDate(), 4);
+  assert.equal(new Date(s()[2].end).getHours(), 1);
+  assert.match(run('edit', 'api', '1', '--end', '14:00').err, /overlap session 2/);
+  assert.match(run('edit', 'api', '2', '--start', '18:00').err, /end .* before it starts/);
+  assert.match(run('edit', 'api', '7').err, /no session 7/);
+  assert.match(run('edit', 'api', 'x').err, /Say which entry/);
+  assert.match(run('edit', 'api', 'a1', '--start', '9:00').err, /no start or end/);
+
+  run('edit', 'api', 'a1', '--delete');
+  assert.equal(Object.values(db().tasks)[0].adjustments.length, 0);
+  run('edit', 'api', '2', '--delete');
+  assert.equal(s().length, 2);
+  const total = JSON.parse(run('export').out)[0].seconds;
+  assert.equal(total, (2.5 + 3.25) * 3600);
+  run('undo');
+  assert.equal(s().length, 3);
+});
+
+test('edit --end closes a running session; --at 18:00 means the most recent 18:00', () => {
+  const { run, db } = setup();
+  run('start', 'api', '--at', '2h');
+  run('edit', 'api', '1', '--end', '1h');
+  assert.match(run('st', '-A').out, /paused/);
+  run('start', 'web', '--at', '30m');
+  const ahead = new Date(Date.now() + 2 * 3_600_000);
+  const hhmm = `${ahead.getHours()}:${String(ahead.getMinutes()).padStart(2, '0')}`;
+  if (ahead.getDate() === new Date().getDate()) {
+    // Later today: refused for a session started 30 min ago (that would be yesterday, before the start).
+    assert.match(run('pause', 'web', '--at', hhmm).err, /before the session started/);
+  }
+  assert.ok(Object.values(db().tasks).find((t) => t.key === 'web').sessions[0].end == null);
+});
+
+test('warnAfter flags a timer left running, in status, report and start', () => {
+  const { run } = setup();
+  run('start', 'api', '--at', '13h');
+  assert.match(run('st').out, /⚠ api has been running 13h 00m, since .*Forgot to pause\? tmr pause t1 --at/);
+  assert.match(run('report').out, /⚠ 1 timer running over 12h without a pause/);
+  assert.match(run('start', 'web').err, /⚠ api has been running/);
+  run('config', 'warnAfter', '14h');
+  assert.doesNotMatch(run('st').out, /⚠/);
+  run('config', 'warnAfter', '');
+  run('config', 'warnAfter', '1m');
+  assert.match(run('st').out, /⚠ api/);
+  assert.match(run('config', 'warnAfter', 'soon').err, /Invalid/);
+});

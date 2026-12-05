@@ -16,6 +16,7 @@ const CONFIG_HELP = {
   rate: 'number  Default hourly rate for reports (0 = off)',
   currency: 'text  Currency symbol for amounts',
   round: 'duration  Round each task up in reports, e.g. 15m (empty = off)',
+  warnAfter: 'duration  Flag a timer that has run this long without a pause (forgotten?), e.g. 12h (empty = off)',
   threshold: 'duration  Hours each task should get: Missing column, deadline forecasts, ⚑ once reached, e.g. 8h (empty = off)',
   workHours: 'HH:MM-HH:MM  Deadline forecasts only count these hours of each day, e.g. 09:00-18:00 (empty = all day)',
   color: 'auto|always|never  Colored output',
@@ -37,6 +38,7 @@ function coerceConfig(key, value) {
     case 'round':
       if (value) parseDuration(value);
       return value;
+    case 'warnAfter':
     case 'threshold':
       // "0" or "" turns it off
       return value && parseDuration(value) > 0 ? value : '';

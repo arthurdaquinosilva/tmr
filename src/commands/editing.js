@@ -2,11 +2,10 @@ import readline from 'node:readline/promises';
 
 import * as T from '../tasks.js';
 import { HISTORY_SIZE, load, readHistory, travel } from '../store.js';
-import { InputError, formatDate, formatTime, parseDuration } from '../time.js';
+import { InputError, addDays, formatDate, formatTime, parseAt, parseDuration, startOfDay } from '../time.js';
 import { c, clip, ok, pad, statusIcon, termWidth } from '../ui.js';
-import { addTask, byStatus, findTask, name, parseStatuses, requireTask, select, short, taskKey, tid } from './shared.js';
-import { addTags, hasTag, parseTag, tagText } from './shared.js';
 import { renderByTag } from './reports.js';
+import { addTags, addTask, byStatus, clockOrDate, findTask, hasTag, name, parseStatuses, parseTag, requireTask, select, short, tagText, taskKey, tid } from './shared.js';
 
 // ───────────────────────── editing ─────────────────────────
 
@@ -58,6 +57,79 @@ export function tag(ctx) {
   if (!added.length) return void ok(c.dim(`${task.key} already has ${tags.map((g) => `+${g}`).join(' ')}`));
   ctx.dirty = true;
   ok(`${c.green('✔')} Tagged ${name(task)} ${tagText(task)}`);
+}
+
+/** "09:00–12:30 (3h 30m)", with dates when the session isn't today or spans days. */
+function sessionText(s, ctx) {
+  const a = new Date(s.start).getTime();
+  const b = s.end ? new Date(s.end).getTime() : null;
+  const end = b == null ? c.green('now') : startOfDay(b) === startOfDay(a) ? formatTime(b) : clockOrDate(b, ctx);
+  return `${clockOrDate(a, ctx)}–${end} ${c.dim(`(${short(T.sessionMs(s, ctx.now))})`)}`;
+}
+
+/**
+ * Fix one session (1, 2… as in tmr log) or adjustment (a1, a2…) of a task:
+ * move its start or end, or delete it.
+ */
+export function edit(ctx) {
+  const { db, now, positionals, values } = ctx;
+  const [key, which] = positionals;
+  const task = requireTask(db, key);
+  const cfg = db.config;
+  const ref = String(which ?? '').toLowerCase();
+  const adj = ref.match(/^a(\d+)$/);
+  const ses = ref.match(/^#?(\d+)$/);
+  if (!adj && !ses) throw new InputError(`Say which entry: a session number (1, 2…) or an adjustment (a1, a2…), as shown by tmr log ${tid(task)}`);
+
+  if (adj) {
+    const i = Number(adj[1]) - 1;
+    const a = task.adjustments[i];
+    if (!a) throw new T.TaskError(`${task.key} has no adjustment a${i + 1} (it has ${task.adjustments.length}). See: tmr log ${tid(task)}`);
+    if (values.start || values.end) throw new InputError('Adjustments have no start or end; delete it and add a new one: tmr add / tmr sub');
+    const text = `${a.ms >= 0 ? '+' : '−'}${short(Math.abs(a.ms))}${a.note ? ` "${a.note}"` : ''}`;
+    if (!values.delete) return void ok(`a${i + 1} of ${name(task)}: ${text} ${c.dim(`on ${formatDate(new Date(a.at).getTime(), cfg.dateFormat)}`)}`);
+    if (T.totalMs(task, now) - a.ms < 0) throw new T.TaskError(`Deleting it would leave ${task.key} below zero`);
+    task.adjustments.splice(i, 1);
+    ctx.dirty = true;
+    return void ok(`${c.red('✖')} Deleted adjustment a${i + 1} (${text}) of ${name(task)} ${c.dim(`· total ${short(T.totalMs(task, now))} · tmr undo brings it back`)}`);
+  }
+
+  const i = Number(ses[1]) - 1;
+  const s = task.sessions[i];
+  if (!s) throw new T.TaskError(`${task.key} has no session ${i + 1} (it has ${task.sessions.length}). See: tmr log ${tid(task)}`);
+  const before = sessionText(s, ctx);
+  if (values.delete) {
+    if (values.start || values.end) throw new InputError('Give --delete or new times, not both');
+    task.sessions.splice(i, 1);
+    ctx.dirty = true;
+    return void ok(`${c.red('✖')} Deleted session ${i + 1} of ${name(task)}: ${before} ${c.dim(`· total ${short(T.totalMs(task, now))} · tmr undo brings it back`)}`);
+  }
+  if (!values.start && !values.end) {
+    return void ok(`Session ${i + 1} of ${name(task)}: ${before}\n${c.dim(`  Change it: tmr edit ${tid(task)} ${i + 1} --start 9:00 --end 12:30   (or --delete)`)}`);
+  }
+
+  // Clock times (9:00) mean the session's own day; an end before the start rolls to the next day.
+  const startMs = new Date(s.start).getTime();
+  const start = values.start ? parseAt(values.start, now, { base: startMs, fmt: cfg.dateFormat }) : startMs;
+  let end = s.end ? new Date(s.end).getTime() : null;
+  if (values.end) {
+    end = parseAt(values.end, now, { base: start, fmt: cfg.dateFormat });
+    if (end <= start && /^\d{1,2}:\d{2}$/.test(values.end.trim())) end = parseAt(values.end, now, { base: addDays(start, 1), fmt: cfg.dateFormat });
+    if (end > now + 1000) throw new InputError(`"${values.end}" is in the future`);
+  }
+  if (end != null && end <= start) throw new T.TaskError(`The session would end (${clockOrDate(end, ctx)}) before it starts (${clockOrDate(start, ctx)})`);
+  const prev = task.sessions[i - 1];
+  const next = task.sessions[i + 1];
+  if (prev && start < new Date(prev.end).getTime()) {
+    throw new T.TaskError(`It would overlap session ${i} (${sessionText(prev, ctx)}). Edit or delete that one first.`);
+  }
+  if (next && (end == null || end > new Date(next.start).getTime())) {
+    throw new T.TaskError(`It would overlap session ${i + 2} (${sessionText(next, ctx)}). Edit or delete that one first.`);
+  }
+  s.start = new Date(start).toISOString();
+  if (end != null) s.end = new Date(end).toISOString();
+  ctx.dirty = true;
+  ok(`${c.green('✔')} Session ${i + 1} of ${name(task)}: ${c.dim(before)} → ${sessionText(s, ctx)} ${c.dim(`· total ${short(T.totalMs(task, now))}`)}`);
 }
 
 export function rename(ctx) {

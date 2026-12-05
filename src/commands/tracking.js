@@ -1,8 +1,7 @@
 import * as T from '../tasks.js';
 import { InputError, formatTime, parseAt } from '../time.js';
 import { c, ok, statusIcon, truncate } from '../ui.js';
-import { addTask, applyPlanOptions, byStatus, findTask, implicitRunning, name, requireTask, short, showPlan, taskKey } from './shared.js';
-import { addTags, splitTags, tagText } from './shared.js';
+import { addTags, addTask, applyPlanOptions, byStatus, clockOrDate, findTask, forgotten, forgottenLines, implicitRunning, name, requireTask, short, showPlan, splitTags, tagText, taskKey } from './shared.js';
 
 // ───────────────────────── tracking ─────────────────────────
 
@@ -17,7 +16,7 @@ function pauseOthers(ctx, except, at) {
 }
 
 function atSuffix(ctx, at) {
-  return ctx.values.at ? c.dim(` at ${formatTime(at)}`) : '';
+  return ctx.values.at ? c.dim(` at ${clockOrDate(at, ctx)}`) : '';
 }
 
 export function start(ctx, opts) {
@@ -49,7 +48,7 @@ function startOne(ctx, { exclusive = false } = {}) {
   let task = findTask(db, positionals[0]); // by id (t3) or name
   const key = task ? task.key : taskKey(positionals[0]);
   const { tags, description } = splitTags(positionals.slice(1));
-  const at = values.at ? parseAt(values.at, now) : now;
+  const at = values.at ? parseAt(values.at, now, { fmt: db.config.dateFormat }) : now;
 
   if (task && T.statusOf(task) === T.RUNNING) {
     if (exclusive || values.exclusive) pauseOthers(ctx, task, at);
@@ -77,6 +76,7 @@ function startOne(ctx, { exclusive = false } = {}) {
   ok(`${statusIcon(T.RUNNING)} ${c.green(verb)} ${name(task)}${tags.length ? ` ${tagText(task)}` : ''}${atSuffix(ctx, at)}${extra}`);
   if (values.due || values.target || values.estimate) showPlan(ctx, task);
   ctx.dirty = true;
+  for (const line of forgottenLines(ctx).filter((_, i) => forgotten(ctx)[i].task !== task)) console.error(`  ${line}`);
 }
 
 /** Create a task without starting it (it stays idle until `tmr start`). */
@@ -104,7 +104,7 @@ export function switchTo(ctx) {
 
 export function pause(ctx) {
   const { db, now, positionals, values } = ctx;
-  const at = values.at ? parseAt(values.at, now) : now;
+  const at = values.at ? parseAt(values.at, now, { fmt: db.config.dateFormat }) : now;
   let targets;
   if (positionals[0]) targets = [requireTask(db, positionals[0])];
   else {
@@ -161,7 +161,7 @@ export function finish(ctx) {
   const { db, now, positionals, values } = ctx;
   const [key, ...rest] = positionals;
   const task = key ? requireTask(db, key) : implicitRunning(db, now, 'finish');
-  const at = values.at ? parseAt(values.at, now) : now;
+  const at = values.at ? parseAt(values.at, now, { fmt: db.config.dateFormat }) : now;
   T.finish(task, at, now);
   const description = rest.join(' ').trim();
   if (description) task.description = description;

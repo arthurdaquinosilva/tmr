@@ -14,6 +14,7 @@ export const DEFAULT_CONFIG = {
   round: '', // round each task's total up in reports, e.g. 15m
   threshold: '', // durations at or above this are highlighted, e.g. 8h
   workHours: '', // deadline forecasts only count these hours of each day, e.g. 09:00-18:00
+  warnAfter: '12h', // flag a timer running longer than this in one go: probably forgotten ('' = off)
   color: 'auto', // auto | always | never
 };
 

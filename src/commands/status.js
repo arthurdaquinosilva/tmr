@@ -1,7 +1,7 @@
 import * as T from '../tasks.js';
-import { InputError, formatAgo, formatClock, formatTime, startOfDay } from '../time.js';
-import { c, flow, ok, pad, statusBadge, statusIcon, truncate, width } from '../ui.js';
-import { STATUS_ORDER, behindNote, byStatus, dur, durShown, isOver, plan, planSummary, stamp, tagText, tid, watch } from './shared.js';
+import { InputError, formatAgo, formatClock, startOfDay } from '../time.js';
+import { c, flow, ok, pad, statusBadge, statusIcon, termWidth, truncate, width, wrapText } from '../ui.js';
+import { STATUS_ORDER, behindNote, byStatus, clockOrDate, dur, durShown, forgottenLines, isOver, plan, planSummary, stamp, tagText, tid, watch } from './shared.js';
 
 // ───────────────────────── status ─────────────────────────
 
@@ -34,7 +34,7 @@ function renderStatus(ctx) {
       let detail;
       if (st === T.RUNNING) {
         const s = T.openSession(t);
-        detail = c.green(`▶ ${formatClock(T.sessionMs(s, now))}`) + c.dim(` since ${formatTime(new Date(s.start).getTime())}`);
+        detail = c.green(`▶ ${formatClock(T.sessionMs(s, now))}`) + c.dim(` since ${clockOrDate(new Date(s.start).getTime(), ctx)}`);
       } else {
         detail = c.dim(`last active ${formatAgo(now - T.lastActivity(t, now))}`);
       }
@@ -46,7 +46,7 @@ function renderStatus(ctx) {
         flow(
           [
             `  ${pad(c.dim(tid(t)), idW, 'right')}  ${pad(statusBadge(st), 10)}  ${pad(c.bold(truncate(t.key, nameW)), nameW)}`,
-            pad(detail, 24),
+            pad(detail, 30),
             durShown(T.totalMs(t, now), ctx.db.config, { task: t }),
             due,
             tagText(t),
@@ -59,6 +59,7 @@ function renderStatus(ctx) {
   }
   const today = todayStats(ctx);
   lines.push('');
+  for (const l of forgottenLines(ctx)) lines.push(...wrapText(`  ${l}`, termWidth()));
   const behind = behindNote(forecasts);
   lines.push(flow([`  ${c.dim('Today')} ${c.bold(dur(today.ms))} ${c.dim(`across ${today.count} task${today.count === 1 ? '' : 's'}`)}`, behind && c.red(behind)], { indent: 2 }));
   return lines.join('\n');

@@ -27,12 +27,22 @@ test('formatDuration', () => {
   assert.equal(formatDuration(8000, { compact: true }), '8s');
 });
 
-test('parseAt: clock time, relative, and future rejection', () => {
+test('parseAt: clock times, days, relative, and future rejection', () => {
   const now = new Date(2026, 10, 21, 15, 0).getTime();
-  assert.equal(parseAt('10:30', now), new Date(2026, 10, 21, 10, 30).getTime());
+  const d = (day, h, m = 0) => new Date(2026, 10, day, h, m).getTime();
+  assert.equal(parseAt('10:30', now), d(21, 10, 30));
+  assert.equal(parseAt('16:00', now), d(20, 16)); // still ahead today: the most recent one, yesterday
+  assert.equal(parseAt('yesterday 18:00', now), d(20, 18));
+  assert.equal(parseAt('Today 9:05', now), d(21, 9, 5));
+  assert.equal(parseAt('19/11 08:15', now), d(19, 8, 15));
+  assert.equal(parseAt('11/19 08:15', now, { fmt: 'mm/dd' }), d(19, 8, 15));
   assert.equal(parseAt('15m', now), now - 15 * M);
-  assert.equal(parseAt('2026-11-20 09:00', now), new Date(2026, 10, 20, 9, 0).getTime());
-  assert.throws(() => parseAt('16:00', now), /future/);
+  assert.equal(parseAt('2026-11-20 09:00', now), d(20, 9));
+  assert.equal(parseAt('09:00', now, { base: d(18, 12) }), d(18, 9)); // on the base's day
+  assert.throws(() => parseAt('today 16:00', now), /future/);
+  assert.throws(() => parseAt('16:00', now, { base: now }), /future/);
+  assert.throws(() => parseAt('25:00', now), /Invalid time/);
+  assert.throws(() => parseAt('soon', now), /Invalid time/);
 });
 
 test('parseDay', () => {

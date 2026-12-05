@@ -24,8 +24,8 @@ It has no dependencies and needs Node ≥ 22.
 From a release (pick any version on the [releases page](https://github.com/arthurdaquinosilva/tmr/releases)):
 
 ```sh
-gh release download v1.17.0 -R arthurdaquinosilva/tmr -p '*.tgz' -D /tmp
-npm install -g /tmp/tmr-1.17.0.tgz
+gh release download v1.18.0 -R arthurdaquinosilva/tmr -p '*.tgz' -D /tmp
+npm install -g /tmp/tmr-1.18.0.tgz
 ```
 
 From a clone (handy if you want to hack on it, since `git pull` updates the command):
@@ -61,6 +61,11 @@ Task names are case-insensitive. Quote them if they contain spaces.
 ```sh
 tmr start api --at 9:15        # started at 9:15 today
 tmr pause --at 20m             # stopped 20 minutes ago
+tmr pause api --at 18:00       # the most recent 18:00 (yesterday's, if it's morning now)
+tmr pause --at "yesterday 18:00"   # also: "04/12 18:00", "2026-12-04 18:00"
+tmr edit api 3 --end 18:00     # fix session 3 (numbers from tmr log); 18:00 on that session's day
+tmr edit api 2 --start 9:15 --end 12:30
+tmr edit api 4 --delete        # or an adjustment: tmr edit api a1 --delete
 tmr cancel                     # throw away a session started by mistake
 tmr add api 1h "meeting"       # log time without a timer
 tmr sub api 15m "long lunch"
@@ -71,6 +76,16 @@ tmr undo 3                     # the last 3 changes at once
 tmr redo                       # put back what undo took away
 tmr history                    # every change you can undo, with the command that made it
 ```
+
+### Forgotten timers
+
+A timer that has run 12 hours without a pause was probably left on. `tmr st`, the report footer and `tmr start` flag it with the command to fix it:
+
+```
+⚠ api has been running 1d 03h, since 04/12 09:00. Forgot to pause? tmr pause t1 --at <when you stopped>
+```
+
+Change the limit with `tmr config warnAfter 9h`, or turn it off with `tmr config warnAfter ""`.
 
 ## Tags
 
@@ -203,6 +218,7 @@ tmr config currency R$
 tmr config round 15m           # round each task up in reports
 tmr config threshold 8h        # hours each task should get: Missing column, forecasts, ⚑ once reached ("" = off)
 tmr config workHours 09:00-18:00   # deadline forecasts count only these hours ("" = all day)
+tmr config warnAfter 12h       # flag a timer running this long without a pause ("" = off)
 tmr config round --unset       # back to the default
 ```
 

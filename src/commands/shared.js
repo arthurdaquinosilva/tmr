@@ -88,6 +88,37 @@ export function implicitRunning(db, now, verb) {
   );
 }
 
+/** "09:00" for today, "04/12 09:00" for another day. */
+export function clockOrDate(t, ctx) {
+  const time = formatTime(t);
+  return startOfDay(t) === startOfDay(ctx.now) ? time : `${formatDate(t, ctx.db.config.dateFormat)} ${time}`;
+}
+
+// ───────────────────────── forgotten timers ─────────────────────────
+
+/** Running tasks whose current session is longer than warnAfter: probably left on by mistake. */
+export function forgotten(ctx) {
+  const spec = ctx.db.config.warnAfter;
+  const limit = spec ? parseDuration(spec) : 0;
+  if (!limit) return [];
+  return byStatus(ctx.db, ctx.now, T.RUNNING)
+    .map((task) => ({ task, ms: T.sessionMs(T.openSession(task), ctx.now) }))
+    .filter((x) => x.ms >= limit)
+    .sort((a, b) => b.ms - a.ms);
+}
+
+/** "⚠ api has been running 14h 02m, since 04/12 09:00. Forgot to pause? tmr pause t1 --at 18:00" */
+export function forgottenLines(ctx) {
+  const cfg = ctx.db.config;
+  return forgotten(ctx).map(({ task, ms }) => {
+    const since = new Date(T.openSession(task).start).getTime();
+    return (
+      c.yellow(`⚠ ${task.key} has been running ${formatSpan(ms)}, since ${formatDate(since, cfg.dateFormat)} ${formatTime(since)}.`) +
+      c.dim(` Forgot to pause? tmr pause ${tid(task)} --at <when you stopped>`)
+    );
+  });
+}
+
 // ───────────────────────── tags ─────────────────────────
 
 const TAG_RE = /^[\p{L}_][\p{L}\p{N}_:./-]{0,39}$/u;

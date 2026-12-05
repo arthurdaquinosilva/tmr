@@ -3,6 +3,19 @@
 All notable changes to this project are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project uses [Semantic Versioning](https://semver.org/).
 
+## [1.18.0] - 2026-12-05
+
+### Added
+
+- `tmr edit <task> <n>` fixes one session, numbered as in `tmr log`: `--start` and `--end` move it (a clock time means that session's day, and an end before the start rolls to the next day), `--delete` removes it. Edits that would overlap another session are refused. `tmr edit <task> a1 --delete` removes an adjustment; `tmr log` now numbers adjustments a1, a2…
+- Forgotten timers: a timer running 12h without a pause is flagged in `tmr st`, the report footer and `tmr start`, with the command to fix it. Set the limit with `tmr config warnAfter 9h` (`""` turns it off).
+- `--at` accepts `yesterday 18:00`, `today 9:00` and `04/12 18:00`.
+
+### Changed
+
+- `--at 18:00` means the most recent 18:00: before 18:00 today, that is yesterday's. It used to be refused as being in the future, which made it hard to stop a timer left on overnight.
+- Times from another day show their date: `since 04/12 09:00` in `tmr st`, `at 04/12 18:00` after `--at`.
+
 ## [1.17.0] - 2026-12-05
 
 ### Added

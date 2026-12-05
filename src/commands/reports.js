@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import * as T from '../tasks.js';
 import { InputError, formatDate, formatSpan, formatTime, roundUp, startOfDay } from '../time.js';
 import { SEPARATOR, c, ok, statusBadge, table, termWidth, wrapText } from '../ui.js';
-import { behindNote, billing, dur, durShown, forecastText, hasPlan, isOver, leftText, missingText, money, plan, planNotes, requireTask, select, short, stamp, statusCounts, tagText, targetMs, tid, watch } from './shared.js';
+import { behindNote, billing, dur, durShown, forecastText, forgotten, hasPlan, isOver, leftText, missingText, money, plan, planNotes, requireTask, select, short, stamp, statusCounts, tagText, targetMs, tid, watch } from './shared.js';
 
 export function report(ctx) {
   const by = ctx.values.by ?? 'task';
@@ -162,6 +162,10 @@ function renderReport(ctx) {
     rate && c.dim(`${money(rate, cfg)}/h`),
     targeted && cfg.threshold && c.dim(`target ${cfg.threshold} per task`),
     ...(dated ? planNotes(forecasts, cfg) : []),
+    ...(() => {
+      const n = forgotten(ctx).filter(({ task }) => tasks.includes(task)).length;
+      return n ? [c.yellow(`⚠ ${n} timer${n === 1 ? '' : 's'} running over ${cfg.warnAfter} without a pause (tmr st)`)] : [];
+    })(),
   ].filter(Boolean);
   if (notes.length) footer.push([notes.join(c.dim(' · ')), '']);
 
@@ -207,7 +211,7 @@ function renderLog(ctx) {
 
   const entries = [
     ...task.sessions.map((s, i) => ({ t: new Date(s.start).getTime(), kind: 'session', s, i })),
-    ...task.adjustments.map((a) => ({ t: new Date(a.at).getTime(), kind: 'adjust', a })),
+    ...task.adjustments.map((a, i) => ({ t: new Date(a.at).getTime(), kind: 'adjust', a, i })),
   ].sort((x, y) => x.t - y.t);
 
   if (!entries.length) {
@@ -231,7 +235,7 @@ function renderLog(ctx) {
     }
     const { a } = e;
     const sign = a.ms >= 0 ? c.green('+') : c.red('−');
-    return [c.dim('±'), formatDate(e.t, cfg.dateFormat), c.dim('—'), c.dim('—'), `${sign}${dur(Math.abs(a.ms))}`, a.note || c.dim(a.ms >= 0 ? 'added' : 'subtracted')];
+    return [c.dim(`a${e.i + 1}`), formatDate(e.t, cfg.dateFormat), c.dim('—'), c.dim('—'), `${sign}${dur(Math.abs(a.ms))}`, a.note || c.dim(a.ms >= 0 ? 'added' : 'subtracted')];
   });
 
   const hasNotes = rows.some((r) => r[5]);
