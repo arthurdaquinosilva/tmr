@@ -135,7 +135,7 @@ export function wrapText(s, max) {
   const lines = [];
   let line = '';
   let seen = '';
-  for (let word of words) {
+  for (const word of words) {
     if (width(word) > max) {
       // A single word longer than a line: cut it rather than overflow.
       if (width(line)) lines.push(line + (enabled ? '\x1b[0m' : ''));
@@ -164,12 +164,23 @@ export function wrapText(s, max) {
  *   rows:    string[][]  (SEPARATOR draws a line)
  *   footer:  [left, right][]  full-width lines under the rows
  */
+/**
+ * @typedef {object} Column
+ * @property {string} header
+ * @property {'left' | 'right' | 'center'} [align]
+ * @property {number} [max]      widest the column gets
+ * @property {boolean} [flex]    shrinks (truncating its cells) to fit the terminal
+ * @property {number} [min]      narrowest a flex column gets before columns are hidden
+ * @property {number} [drop]     priority for hiding the column (higher goes first)
+ * @property {{ at: number, header?: string, cell: (v: string) => string }} [compact]  narrower form
+ */
+
 /** Put this in a table's rows to draw a separator line there. */
 export const SEPARATOR = Symbol('separator');
 
 export function table({ columns: allColumns, rows: allRows, footer: allFooter = [] }) {
   let columns = allColumns.map((col, i) => ({ ...col, i }));
-  let rows = allRows.filter((r) => r !== SEPARATOR);
+  const rows = allRows.filter((r) => r !== SEPARATOR);
   const term = termWidth();
   const cell = (col, r) => {
     const v = r[col.i] ?? '';

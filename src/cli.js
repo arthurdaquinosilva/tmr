@@ -1,7 +1,7 @@
 import { parseArgs } from 'node:util';
 import { readFileSync } from 'node:fs';
 
-import * as cmd from './commands.js';
+import * as cmd from './commands/index.js';
 import { StoreError, load, save, withLock } from './store.js';
 import { TaskError } from './tasks.js';
 import { InputError } from './time.js';
@@ -351,8 +351,9 @@ export async function main(argv) {
       throw new InputError(`Unknown command "${first}".${s ? ` Did you mean ${c.cyan(s)}?` : ''} See: tmr --help`);
     }
 
+    /** @type {import('node:util').ParseArgsOptionsConfig} */
     const options = { help: { type: 'boolean', short: 'h' } };
-    for (const [k, o] of Object.entries(command.options ?? {})) options[k] = { type: o.type, ...(o.short ? { short: o.short } : {}) };
+    for (const [k, o] of Object.entries(command.options ?? {})) options[k] = { type: /** @type {"string" | "boolean"} */ (o.type), ...(o.short ? { short: o.short } : {}) };
     let parsed;
     try {
       parsed = parseArgs({ args: first === undefined ? [] : rest, options, allowPositionals: true, strict: true });

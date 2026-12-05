@@ -53,7 +53,7 @@ test('roundUp', () => {
 
 test('parseDue: times, days, dates and spans from now', () => {
   const now = new Date(2026, 11, 4, 15, 0).getTime(); // Friday 15:00
-  const d = (...a) => new Date(2026, ...a).getTime();
+  const d = (m, day, h = 0, min = 0) => new Date(2026, m, day, h, min).getTime();
   assert.equal(parseDue('18:00', now), d(11, 4, 18, 0));
   assert.equal(parseDue('10:00', now), d(11, 5, 10, 0)); // already gone today: tomorrow
   assert.equal(parseDue('tomorrow', now), d(11, 5, 23, 59));

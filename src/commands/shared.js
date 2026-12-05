@@ -1,0 +1,327 @@
+// Helpers shared by the commands: task lookup, filters, forecasts and live views.
+
+import * as T from '../tasks.js';
+import { assignIds, load } from '../store.js';
+import { InputError, formatDate, formatDuration, formatSpan, formatTime, parseBound, parseDay, parseDue, parseDuration, startOfDay, workTime } from '../time.js';
+import { c, clip, ok, statusIcon, termWidth } from '../ui.js';
+
+export const dur = (ms) => formatDuration(ms);
+
+/** The threshold setting in ms (0 = off): the hours every task should get. */
+export const thresholdMs = (cfg) => (cfg.threshold ? parseDuration(cfg.threshold) : 0);
+/** The hours this task should get: its own target, else the threshold (null = none). */
+export const targetMs = (task, cfg) => task?.estimate ?? (thresholdMs(cfg) || null);
+export const isOver = (ms, cfg, task = null) => {
+  const limit = targetMs(task, cfg);
+  return limit > 0 && ms >= limit;
+};
+
+/**
+ * A duration as shown in a view: flagged with ⚑ when it reaches the task's target
+ * (and red when color is on, so the flag also survives copy/paste), otherwise
+ * green while running.
+ */
+export function durShown(ms, cfg, { running = false, task = null } = {}) {
+  const text = dur(ms);
+  if (isOver(ms, cfg, task)) return c.red(`${text} ⚑`);
+  return running ? c.green(text) : text;
+}
+export const short = (ms) => formatDuration(ms, { compact: true });
+/** "t3": the short id you can type instead of a task's name. */
+export const tid = (task) => `t${task.id}`;
+export const ID_RE = /^t(\d+)$/i;
+export const name = (task) => `${c.bold(task.key)} ${c.dim(`(${tid(task)})`)}`;
+
+/** Put a new task in the db and give it the next id. */
+export function addTask(db, task) {
+  db.tasks[task.key] = task;
+  assignIds(db);
+  return task;
+}
+
+// ───────────────────────── task lookup ─────────────────────────
+
+/** Validate a task name typed by the user. */
+export function taskKey(raw) {
+  const key = String(raw ?? '').trim().replace(/\s+/g, ' ');
+  if (!key) throw new InputError('Task name cannot be empty');
+  if (ID_RE.test(key)) throw new InputError(`No task has the id "${key}". Names like t1 are reserved for task ids.`);
+  if (key.length > 200) throw new InputError('Task name is too long (max 200 characters)');
+  if (/[\u0000-\u001f\u007f]/.test(key)) throw new InputError('Task name cannot contain control characters');
+  return key;
+}
+
+/** Find a task by id (t3) or by name, ignoring case. */
+export function findTask(db, rawKey) {
+  const key = String(rawKey ?? '').trim().replace(/\s+/g, ' ');
+  const id = key.match(ID_RE);
+  if (id) {
+    const byId = Object.values(db.tasks).find((t) => t.id === Number(id[1]));
+    if (byId) return byId;
+  }
+  if (db.tasks[key]) return db.tasks[key];
+  const lower = key.toLowerCase();
+  return Object.values(db.tasks).find((t) => t.key.toLowerCase() === lower) ?? null;
+}
+
+export function requireTask(db, rawKey) {
+  const task = findTask(db, rawKey);
+  if (task) return task;
+  const key = taskKey(rawKey);
+  const lower = key.toLowerCase();
+  const similar = Object.keys(db.tasks).filter((k) => k.toLowerCase().includes(lower) || lower.includes(k.toLowerCase()));
+  const hint = similar.length ? ` Did you mean ${similar.map((s) => `"${s}"`).join(', ')}?` : '';
+  throw new T.TaskError(`No task named "${key}".${hint}`);
+}
+
+export function byStatus(db, now, ...statuses) {
+  return Object.values(db.tasks).filter((t) => statuses.includes(T.statusOf(t)));
+}
+
+/** When the task is omitted, use the single running task. */
+export function implicitRunning(db, now, verb) {
+  const running = byStatus(db, now, T.RUNNING);
+  if (running.length === 1) return running[0];
+  if (!running.length) throw new T.TaskError(`Nothing is running. Tell me which task to ${verb}: tmr ${verb} <task>`);
+  throw new T.TaskError(
+    `${running.length} tasks are running (${running.map((t) => `"${t.key}"`).join(', ')}). Tell me which one: tmr ${verb} <task>`,
+  );
+}
+
+export function matcher(pattern) {
+  if (!pattern || pattern === 'all') return () => true;
+  const id = pattern.match(ID_RE);
+  if (id) return (t) => t.id === Number(id[1]);
+  if (pattern.includes('*')) {
+    const re = new RegExp('^' + pattern.split('*').map((p) => p.replace(/[.+?^${}()|[\]\\]/g, '\\$&')).join('.*') + '$', 'i');
+    return (t) => re.test(t.key);
+  }
+  const lower = pattern.toLowerCase();
+  return (t) => t.key.toLowerCase().includes(lower);
+}
+
+export function parseStatuses(list) {
+  if (!list) return null;
+  const out = list.split(',').map((s) => s.trim().toLowerCase()).filter(Boolean);
+  for (const s of out) {
+    if (!T.STATUSES.includes(s)) throw new InputError(`Unknown status "${s}". Use: ${T.STATUSES.join(', ')}`);
+  }
+  return out;
+}
+
+export function parseRange(values, now, cfg) {
+  const kinds = [values.today && '--today', values.week && '--week', values.month && '--month', values.last && '--last', (values.since || values.until) && '--since/--until'].filter(Boolean);
+  if (kinds.length > 1) throw new InputError(`Use only one of ${kinds.join(', ')}`);
+  if (values.today) return { from: startOfDay(now), to: null, label: 'today' };
+  if (values.week) return { from: parseDay('week', now), to: null, label: 'this week' };
+  if (values.month) return { from: parseDay('month', now), to: null, label: 'this month' };
+  if (values.last) return { from: now - parseDuration(values.last), to: null, label: `last ${values.last}` };
+  if (!values.since && !values.until) return null;
+  const since = values.since ? parseBound(values.since, now, cfg.dateFormat) : null;
+  const until = values.until ? parseBound(values.until, now, cfg.dateFormat) : null;
+  const from = since ? since.t : null;
+  const to = until ? (until.exact ? until.t : until.t + 86_400_000) : null;
+  if (from != null && to != null && to <= from) throw new InputError('--until must be after --since');
+  const show = (b, t) => formatDate(t, cfg.dateFormat) + (b.exact ? ` ${formatTime(t)}` : '');
+  const label = [since && `since ${show(since, from)}`, until && `until ${show(until, until.exact ? to : to - 1)}`].filter(Boolean).join(' ');
+  return { from, to, label };
+}
+
+export const STATUS_ORDER = { running: 0, paused: 1, idle: 2, finished: 3 };
+
+/** Shared by report / export / delete. */
+export function select(ctx, pattern, { byStart = false } = {}) {
+  const { db, values, now } = ctx;
+  const statuses = parseStatuses(values.status);
+  const range = parseRange(values, now, db.config);
+  const match = matcher(pattern);
+  // Reports want tasks with time inside the range; delete wants tasks that *started* in it,
+  // so an old task you happened to work on today is never caught by `rm --today`.
+  const inRange = byStart ? (t) => T.startedIn(t, range) : (t) => T.activeIn(t, now, range);
+  const tasks = Object.values(db.tasks).filter(
+    (t) => match(t) && (!statuses || statuses.includes(T.statusOf(t))) && inRange(t),
+  );
+
+  const sort = values.sort ?? 'status';
+  const cmp = {
+    status: (a, b) => STATUS_ORDER[T.statusOf(a)] - STATUS_ORDER[T.statusOf(b)] || T.lastActivity(b, now) - T.lastActivity(a, now),
+    recent: (a, b) => T.lastActivity(b, now) - T.lastActivity(a, now),
+    name: (a, b) => a.key.localeCompare(b.key),
+    time: (a, b) => T.totalMs(b, now, range) - T.totalMs(a, now, range),
+  }[sort];
+  if (!cmp) throw new InputError(`Unknown sort "${sort}". Use: status, recent, name, time`);
+  tasks.sort(cmp);
+  return { tasks, range, statuses };
+}
+
+export function statusCounts(tasks) {
+  const counts = {};
+  for (const t of tasks) counts[T.statusOf(t)] = (counts[T.statusOf(t)] ?? 0) + 1;
+  return T.STATUSES.filter((s) => counts[s]).map((s) => `${statusIcon(s)} ${counts[s]} ${s}`);
+}
+
+export function money(amount, cfg) {
+  return `${cfg.currency}${amount.toFixed(2)}`;
+}
+
+// ───────────────────────── deadlines ─────────────────────────
+
+/** Deadline forecast for every task (see T.forecast), counting only work hours if set. */
+export function plan(ctx) {
+  const { db, now } = ctx;
+  return T.forecast(Object.values(db.tasks), now, (a, b) => workTime(a, b, db.config.workHours), (t) => targetMs(t, db.config));
+}
+
+export const hasPlan = (t, cfg) => Boolean(t.due || targetMs(t, cfg));
+
+/** What is still missing to reach the task's target: "2h 50m", "✔ reached", or — without a target. */
+export function missingText(task, ctx, { plain = false } = {}) {
+  const goal = targetMs(task, ctx.db.config);
+  if (!goal) return plain ? '—' : c.dim('—');
+  const left = goal - T.totalMs(task, ctx.now);
+  const own = task.estimate && task.estimate !== thresholdMs(ctx.db.config) ? ` of ${formatSpan(goal).replace(/ 00[hm]$/, '')}` : '';
+  if (left <= 0) return plain ? `✔ reached${own}` : c.green('✔ reached') + c.dim(own);
+  return plain ? `${short(left)}${own}` : short(left) + c.dim(own);
+}
+
+/** The verdict: "✔ fits", "⚑ won't fit (1h short)", "⚑ won't fit: tasks due first need 6h", "⚑ overdue 2h"… */
+export function forecastText(f, { plain = false } = {}) {
+  const paint = (fn, s) => (plain ? s : fn(s));
+  switch (f.state) {
+    case 'on-track':
+      return paint(c.green, '✔ fits');
+    case 'open':
+      return paint(c.dim, 'no target');
+    case 'at-risk':
+      // It would fit on its own: the tasks due before it are what take the time.
+      if (f.before > 0 && f.available - (f.remaining ?? 0) >= 0) {
+        return paint(c.red, `⚑ won't fit: tasks due first need ${formatSpan(f.before)}`);
+      }
+      return paint(c.red, `⚑ won't fit (${formatSpan(-f.slack)} short)`);
+    case 'overdue':
+      return paint(c.red, `⚑ overdue ${formatSpan(-f.left)}`);
+    case 'on-time':
+      return paint(c.blue, 'done on time');
+    case 'late':
+      return paint(c.yellow, `done ${formatSpan(f.late)} late`);
+    case 'no-due':
+      return f.remaining ? `${short(f.remaining)} missing` : paint(c.green, '✔ target reached');
+    default:
+      return '';
+  }
+}
+
+/** Time left before the deadline (working time when workHours is set); — when finished or none. */
+export function leftText(f, { plain = false } = {}) {
+  if (!f || f.available == null || f.state === 'overdue') return plain ? '—' : c.dim('—');
+  return formatSpan(f.available);
+}
+
+/** One line with the numbers behind a verdict: "9h 00m missing · 20h 00m left · ✔ fits". */
+export function planSummary(f) {
+  const parts = [];
+  if (f.target != null && f.due != null && !['on-time', 'late'].includes(f.state)) {
+    parts.push(f.remaining ? `${short(f.remaining)} missing` : 'target reached');
+  }
+  if (f.available != null && f.state !== 'overdue') parts.push(`${formatSpan(f.available)} left`);
+  const verdict = forecastText(f);
+  return parts.length ? `${c.dim(parts.join(' · ') + ' ·')} ${verdict}` : verdict;
+}
+
+/** The ⚑ note for footers: how many unfinished tasks will miss (or missed) their deadline. */
+export function behindNote(forecasts) {
+  const n = [...forecasts.values()].filter((f) => T.BEHIND.includes(f.state)).length;
+  return n ? `⚑ ${n} deadline${n === 1 ? '' : 's'} at risk` : '';
+}
+
+export function planNotes(forecasts, cfg) {
+  const behind = behindNote(forecasts);
+  return [behind && c.red(behind), cfg.workHours && c.dim(`Left counts ${cfg.workHours} each day`)].filter(Boolean);
+}
+
+/** Apply --due / --estimate given to new or start. */
+export function applyPlanOptions(ctx, task) {
+  const { values, now, db } = ctx;
+  if (values.due) task.due = new Date(parseDue(values.due, now, db.config.dateFormat)).toISOString();
+  const goal = values.target ?? values.estimate;
+  if (goal) task.estimate = parseEstimate(goal);
+}
+
+export function parseEstimate(text) {
+  const est = parseDuration(text);
+  if (est <= 0) throw new InputError('The target must be greater than zero');
+  return est;
+}
+
+export function planLine(ctx, task) {
+  const f = plan(ctx).get(task);
+  const text = f && planSummary(f);
+  return text ? `  ${c.dim('Forecast:')} ${text}` : '';
+}
+
+/** Print the forecast line when there is one. */
+export function showPlan(ctx, task) {
+  const line = planLine(ctx, task);
+  if (line) ok(line);
+}
+
+// ───────────────────────── views ─────────────────────────
+
+/**
+ * A moment for a table cell, always with the date ("04/12 00:01") so rows read
+ * the same across midnight; "—" when there is none (dimmed in the terminal).
+ */
+export function stamp(t, cfg, { plain = false } = {}) {
+  if (t == null) return plain ? '—' : c.dim('—');
+  return `${formatDate(t, cfg.dateFormat)} ${formatTime(t)}`;
+}
+
+/** Hourly rate and rounding for report/export: flags win over the config. */
+export function billing(values, cfg) {
+  const rate = values.rate != null ? Number(values.rate) : Number(cfg.rate) || 0;
+  if (Number.isNaN(rate) || rate < 0) throw new InputError(`Invalid rate "${values.rate}"`);
+  const roundSpec = values.round ?? cfg.round;
+  const round = roundSpec ? parseDuration(roundSpec) : 0;
+  return { rate, round };
+}
+
+/**
+ * Live view: redraw render(ctx) every second until Ctrl+C, reloading the data
+ * each time so changes made from other terminals show up. The first frame is
+ * rendered before anything else, so bad input (an unknown task) fails normally.
+ */
+export async function watch(ctx, render) {
+  let body = render(ctx);
+  const out = process.stdout;
+  out.write('\x1b[?25l'); // hide cursor
+  const restore = () => {
+    out.write('\x1b[?25h\n');
+    process.exit(0);
+  };
+  process.on('SIGINT', restore);
+  process.on('SIGTERM', restore);
+  // Lines wider than the window would wrap and scroll the frame, so cut them instead.
+  const draw = () => {
+    const frame = `${body}\n\n${c.dim('  Watching · Ctrl+C to quit')}`;
+    out.write('\x1b[H\x1b[2J' + frame.split('\n').map((l) => clip(l, termWidth())).join('\n') + '\n');
+  };
+  const refresh = () => {
+    ctx.now = Date.now();
+    try {
+      ctx.db = load(); // pick up changes made from other terminals
+      body = render(ctx);
+    } catch (err) {
+      body = c.red(`  ${err.message}`);
+    }
+  };
+  // Redraw right away when the window is resized, not on the next tick.
+  out.on('resize', () => {
+    refresh();
+    draw();
+  });
+  for (;;) {
+    draw();
+    await new Promise((r) => setTimeout(r, 1000));
+    refresh();
+  }
+}
