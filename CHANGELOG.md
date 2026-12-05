@@ -3,6 +3,12 @@
 All notable changes to this project are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project uses [Semantic Versioning](https://semver.org/).
 
+## [1.21.1] - 2026-12-05
+
+### Changed
+
+- The records shown when a table doesn't fit the window keep the table's look: a box with the field names on the left, the values on the right, a ruled line between tasks and the totals at the bottom inside the box.
+
 ## [1.21.0] - 2026-12-05
 
 ### Changed

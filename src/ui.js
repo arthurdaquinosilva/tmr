@@ -278,38 +278,54 @@ export function table({ columns: allColumns, rows: allRows, footer = [] }) {
 }
 
 /**
- * MySQL-style vertical output:
- *   *************************** 1. row ***************************
- *            ID: t27
- *        Status: ● running
- *   Description: T-30938 #35 roguelike
+ * Records, for when the table is too wide: one block per row with a "Field │ value"
+ * line per column (like MySQL's vertical output), in the same box as the table.
+ *   ╔═════════════╤═══════════════════════╗
+ *   ║          ID │ t27                   ║
+ *   ║      Status │ ● running             ║
+ *   ║ Description │ T-30938 #35 roguelike ║
+ *   ╟─────────────┼───────────────────────╢
+ *   ║          ID │ t28                   ║
  */
 function records(columns, rows, footer, term) {
+  const b = c.gray;
   const labels = columns.map((col) => col.header || ' ');
   const labelW = Math.max(...labels.map(width));
-  const valueW = Math.max(10, term - labelW - 2);
-  const out = [];
+  const longest = Math.max(...rows.flatMap((r) => columns.map((col) => width(r[col.i] ?? ''))));
+  const footerW = Math.max(0, ...footer.map(([l, r]) => width(l) + width(r) + 2)) - labelW - 3;
+  const valueW = Math.max(8, Math.min(term - labelW - 7, Math.max(longest, footerW)));
+  const inner = labelW + valueW + 5;
+  const line = (l, mid, r, fill = '─') => b(l + fill.repeat(labelW + 2) + mid + fill.repeat(valueW + 2) + r);
+
+  const out = [line('╔', '╤', '╗', '═')];
   rows.forEach((r, n) => {
-    const title = ` ${n + 1}. row `;
-    const side = Math.max(3, Math.min(27, Math.floor((term - width(title)) / 2)));
-    out.push(c.gray('*'.repeat(side) + title + '*'.repeat(side)));
+    if (n) out.push(line('╟', '┼', '╢'));
     columns.forEach((col, i) => {
       const value = r[col.i] ?? '';
-      const lines = width(value) <= valueW ? [value] : wrapText(value, valueW).map((l) => clip(l, valueW));
-      lines.forEach((l, k) => out.push(`${k ? ' '.repeat(labelW) : c.dim(pad(labels[i], labelW, 'right'))}${k ? '  ' : c.dim(': ')}${l}`));
+      const parts = width(value) <= valueW ? [value] : wrapText(value, valueW).map((l) => clip(l, valueW));
+      parts.forEach((part, k) => {
+        const label = k ? '' : c.dim(labels[i]);
+        out.push(b('║') + ' ' + pad(label, labelW, 'right') + ' ' + b('│') + ' ' + pad(part, valueW) + ' ' + b('║'));
+      });
     });
   });
   if (footer.length) {
-    out.push('');
+    out.push(line('╟', '┴', '╢'));
+    const textW = inner - 2;
+    const boxed = (x) => b('║') + ' ' + pad(x, textW) + ' ' + b('║');
     for (const [l, r] of footer) {
-      if (width(l) + width(r) + 2 <= term) out.push(l + (width(r) ? ' '.repeat(Math.max(2, term - width(l) - width(r))) + r : ''));
-      else {
-        out.push(...wrapText(l, term));
-        if (width(r)) out.push(...wrapText(r, term));
+      if (width(l) + width(r) + 1 <= textW) {
+        out.push(boxed(l + ' '.repeat(Math.max(1, textW - width(l) - width(r))) + r));
+        continue;
       }
+      for (const part of wrapText(l, textW)) out.push(boxed(clip(part, textW)));
+      if (width(r)) out.push(boxed(pad(clip(r, textW), textW, 'right')));
     }
+    out.push(b('╚' + '═'.repeat(inner) + '╝'));
+  } else {
+    out.push(line('╚', '╧', '╝', '═'));
   }
-  return out.map((l) => clip(l, term)).join('\n');
+  return out.join('\n');
 }
 
 /**

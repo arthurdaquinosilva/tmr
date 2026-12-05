@@ -802,16 +802,19 @@ test('narrow terminals: nothing wraps, nothing is lost', () => {
     assert.deepEqual(lost, [], `at ${cols} columns the report lost ${lost.join(', ')}:\n${narrow}`);
   }
 
-  // Too narrow for the table: MySQL-style records, every field of every task.
+  // Too narrow for the table: records (Field │ value) in the same box, every field of every task.
   const narrow = runWith({ COLUMNS: '60' }, 'report').out;
-  assert.match(narrow, /^\*+ 1\. row \*+$/m);
-  assert.match(narrow, /^ +Status: ● running$/m);
-  assert.match(narrow, /^ +Task: Traffic Sim$/m);
-  assert.match(narrow, /^Description: conveyor belts and power$/m);
-  assert.match(narrow, /^ +Tags: \+clientA$/m);
-  assert.match(narrow, /^ +Forecast: ✔ fits$/m);
-  assert.match(narrow, /^3 tasks · ● 2 running · ○ 1 idle +Total/m); // the footer follows the records
-  assert.doesNotMatch(narrow, /[║│╔]/);
+  assert.match(narrow, /║ +Status │ ● running +║/);
+  assert.match(narrow, /║ +Task │ Traffic Sim +║/);
+  assert.match(narrow, /║ Description │ conveyor belts and power +║/);
+  assert.match(narrow, /║ +Tags │ \+clientA +║/);
+  assert.match(narrow, /║ +Forecast │ ✔ fits +║/);
+  assert.match(narrow, /╟─+┼─+╢/); // a ruled line between tasks
+  assert.match(narrow, /║ 3 tasks · ● 2 running · ○ 1 idle +Total/); // totals inside the box
+  const boxLines = narrow.split('\n').filter((l) => /^[║╔╟╚]/.test(l));
+  assert.ok(boxLines.length > 10);
+  assert.equal(new Set(boxLines.map((l) => [...l].length)).size, 1, 'every box line is the same width');
+  assert.ok([...boxLines[0]].length <= 60);
   // A wide window keeps the table.
   assert.match(runWith({ COLUMNS: '250' }, 'report').out, /│ Traffic Sim/);
 

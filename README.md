@@ -24,8 +24,8 @@ It has no dependencies and needs Node ≥ 22.
 From a release (pick any version on the [releases page](https://github.com/arthurdaquinosilva/tmr/releases)):
 
 ```sh
-gh release download v1.21.0 -R arthurdaquinosilva/tmr -p '*.tgz' -D /tmp
-npm install -g /tmp/tmr-1.21.0.tgz
+gh release download v1.21.1 -R arthurdaquinosilva/tmr -p '*.tgz' -D /tmp
+npm install -g /tmp/tmr-1.21.1.tgz
 ```
 
 From a clone (handy if you want to hack on it, since `git pull` updates the command):
@@ -143,17 +143,19 @@ Sessions that run past midnight are split between the two days. Weekends only sh
 
 Add `--watch` to see the clocks tick every second. The view reloads your data on each tick, so starting, pausing or finishing a task in another terminal shows up right away. Press Ctrl+C to quit.
 
-Every view fits the window and shows everything. When a table is too wide for the window, it switches to records, like MySQL's vertical output (`\G`): one block per task, one line per field, with the totals after them:
+Every view fits the window and shows everything. When a table is too wide for the window, it switches to records, like MySQL's vertical output (`\G`), in the same box: one block per task, one `Field │ value` line per column, a line between tasks and the totals at the bottom:
 
 ```
-*************************** 1. row ***************************
-         ID: t27
-     Status: ● running
-       Task: Roguelike
-Description: T-30938 #35 roguelike
-First start: 05/12 12:04
-   Duration: 01h 36m 30s
-    Missing: 4h 23m
+╔═════════════╤═══════════════════════════════╗
+║          ID │ t27                           ║
+║      Status │ ● running                     ║
+║        Task │ Roguelike                     ║
+║ Description │ T-30938 #35 roguelike         ║
+║ First start │ 05/12 12:04                   ║
+║    Duration │ 01h 36m 30s                   ║
+║     Missing │ 4h 23m                        ║
+╟─────────────┼───────────────────────────────╢
+║          ID │ t28                           ║
 ```
 
 Live views redraw as soon as you resize. Piped output keeps every column unless you set `COLUMNS`.
