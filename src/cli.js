@@ -131,6 +131,22 @@ export const COMMANDS = [
   },
   {
     group: 'Reports',
+    name: 'sheet', aliases: ['ts', 'timesheet'], args: '[filter]',
+    summary: 'Timesheet: hours per task and day, this week unless a range is given',
+    options: {
+      ...FILTERS,
+      by: { type: 'string', arg: '<what>', desc: 'task (default) or tag: one row per tag' },
+      rate: { type: 'string', arg: '<n>', desc: 'Hourly rate, adds an Amount column' },
+      format: { type: 'string', short: 'f', arg: '<fmt>', desc: 'Print as json, csv (hours as decimals) or md' },
+      json: { type: 'boolean', desc: 'Same as --format json' },
+      output: { type: 'string', short: 'o', arg: '<file>', desc: 'With --format: write to a file' },
+      watch: { type: 'boolean', short: 'W', desc: 'Live view, updates every second (-w is --week)' },
+    },
+    max: 1, run: cmd.sheet, readOnly: true,
+    examples: ['tmr sheet', 'tmr ts --last 7d', 'tmr ts --month          # one column per week', 'tmr ts +clientA --since 01/12 --until 15/12', 'tmr ts --by tag', 'tmr ts -f csv -o week.csv'],
+  },
+  {
+    group: 'Reports',
     name: 'log', aliases: ['l'], args: '<task>',
     summary: 'Every session and adjustment of a task (-w = live)',
     options: { watch: { type: 'boolean', short: 'w', desc: 'Live view, clocks update every second' } },

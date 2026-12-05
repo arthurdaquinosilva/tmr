@@ -24,8 +24,8 @@ It has no dependencies and needs Node ≥ 22.
 From a release (pick any version on the [releases page](https://github.com/arthurdaquinosilva/tmr/releases)):
 
 ```sh
-gh release download v1.16.0 -R arthurdaquinosilva/tmr -p '*.tgz' -D /tmp
-npm install -g /tmp/tmr-1.16.0.tgz
+gh release download v1.17.0 -R arthurdaquinosilva/tmr -p '*.tgz' -D /tmp
+npm install -g /tmp/tmr-1.17.0.tgz
 ```
 
 From a clone (handy if you want to hack on it, since `git pull` updates the command):
@@ -100,6 +100,29 @@ tmr log api                    # every session and adjustment; header shows firs
 tmr export -f md --week        # json (default), csv, md; -o file
 tmr e -f md --since month --rate 80 --round 15m -o invoice.md   # md table with ids, ⚑ and amounts
 ```
+
+### Timesheet
+
+```sh
+tmr sheet                      # ts — hours per task and day, this week
+tmr ts --last 7d               # any range; over two weeks, one column per week
+tmr ts +clientA --month        # one tag
+tmr ts --by tag                # one row per tag
+tmr ts -f csv -o week.csv      # hours as decimals, ready for a spreadsheet (also json, md)
+```
+
+```
+╔═════════╤═══════════╤═══════════╤═══════════╤═══════════╤═══════╗
+║ Task    │ Tue 01/12 │ Wed 02/12 │ Thu 03/12 │ Fri 04/12 │ Total ║
+╟─────────┼───────────┼───────────┼───────────┼───────────┼───────╢
+║ api t1  │      3:30 │         · │      2:00 │      1:15 │  6:45 ║
+║ docs t2 │         · │      1:45 │         · │         · │  1:45 ║
+╟─────────┼───────────┼───────────┼───────────┼───────────┼───────╢
+║ Total   │      3:30 │      1:45 │      2:00 │      1:15 │  8:30 ║
+╚═════════╧═══════════╧═══════════╧═══════════╧═══════════╧═══════╝
+```
+
+Sessions that run past midnight are split between the two days. Weekends only show when they have time.
 
 ### Live clocks
 

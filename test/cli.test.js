@@ -886,3 +886,46 @@ test('a file with tags is refused by versions that would drop them', () => {
   fs.writeFileSync(path.join(home, 'db.json'), JSON.stringify(data));
   assert.match(run('report').err, /newer version of tmr/);
 });
+
+test('sheet: hours per task and day, tags, weeks, exports', () => {
+  const { run } = setup();
+  run('start', 'api', '+clientA', '--at', '2026-11-03 09:00'); // Tuesday
+  run('pause', '--at', '2026-11-03 12:30');
+  run('start', 'api', '--at', '2026-11-05 22:00'); // over midnight: split across Thu and Fri
+  run('pause', '--at', '2026-11-06 01:15');
+  run('start', 'docs', '+clientA', '+clientB', '--at', '2026-11-04 10:00');
+  run('pause', '--at', '2026-11-04 11:45');
+  run('start', 'weekend', '--at', '2026-11-07 10:00'); // Saturday
+  run('pause', '--at', '2026-11-07 10:30');
+  const week = ['--since', '2026-11-02', '--until', '2026-11-08'];
+
+  const out = run('sheet', ...week).out;
+  assert.match(out, /Task\s+│ Mon 02\/11 │ Tue 03\/11 │ Wed 04\/11 │ Thu 05\/11 │ Fri 06\/11 │ Sat 07\/11 │ Total/);
+  assert.doesNotMatch(out, /Sun 08\/11/); // an empty weekend day is left out
+  assert.match(out, /api t1\s+│\s+· │\s+3:30 │\s+· │\s+2:00 │\s+1:15 │\s+· │\s+6:45 ║/);
+  assert.match(out, /Total\s+│\s+· │\s+3:30 │\s+1:45 │\s+2:00 │\s+1:15 │\s+0:30 │\s+9:00 ║/);
+
+  const tags = run('sheet', ...week, '--by', 'tag').out;
+  assert.match(tags, /\+clientA\s+│.*│\s+8:30 ║/);
+  assert.match(tags, /\+clientB\s+│.*│\s+1:45 ║/);
+  assert.match(tags, /\(no tag\)\s+│.*│\s+0:30 ║/);
+  assert.match(tags, /Total\s+│.*│\s+9:00 ║/); // each task once
+
+  assert.match(run('sheet', '+clientB', ...week).out, /docs t2/);
+  assert.doesNotMatch(run('sheet', '+clientB', ...week).out, /api/);
+
+  const csv = run('sheet', ...week, '-f', 'csv').out.trim().split('\n');
+  assert.equal(csv[0], 'task,id,tags,2026-11-02,2026-11-03,2026-11-04,2026-11-05,2026-11-06,2026-11-07,total_hours');
+  assert.equal(csv[1], 'api,t1,+clientA,0.00,3.50,0.00,2.00,1.25,0.00,6.75');
+  const json = JSON.parse(run('sheet', ...week, '--json').out);
+  assert.equal(json.unit, 'day');
+  assert.deepEqual(json.rows[0].seconds, [0, 12600, 0, 7200, 4500, 0]);
+  assert.equal(json.totals.totalSeconds, 9 * 3600);
+  assert.match(run('sheet', ...week, '-f', 'md').out, /\| \*\*Total\*\* \|/);
+
+  const month = run('sheet', '--since', '2026-11-01', '--until', '2026-11-30').out;
+  assert.match(month, /wk 01\/11 │ wk 02\/11 │ wk 09\/11/);
+  assert.match(month, /one column per week/);
+  assert.match(run('sheet', '--today').out, /No time tracked today/);
+  assert.match(run('sheet', '-o', 'x.csv').err, /--output needs --format/);
+});

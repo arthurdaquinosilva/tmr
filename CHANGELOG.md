@@ -3,6 +3,14 @@
 All notable changes to this project are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project uses [Semantic Versioning](https://semver.org/).
 
+## [1.17.0] - 2026-12-05
+
+### Added
+
+- `tmr sheet` (`ts`): a timesheet of hours per task and day, this week unless you give a range. Over two weeks it shows one column per week. Sessions past midnight are split between the days, and weekends only show when they have time.
+- `--by tag` gives one row per tag. Filters (`+tag`, names, `--status`, every range), `--rate` and `--watch` work as in the report.
+- `-f csv|json|md` (and `-o file`) for spreadsheets: CSV has hours as decimals and ISO dates in the header.
+
 ## [1.16.0] - 2026-12-05
 
 ### Added
