@@ -3,6 +3,12 @@
 All notable changes to this project are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project uses [Semantic Versioning](https://semver.org/).
 
+## [1.20.3] - 2026-12-05
+
+### Fixed
+
+- On a narrow window, the inner column lines stopped at every `↳` detail line and started again on the next row, so the table looked broken. When rows have detail lines, the table now drops its inner column lines and aligns the columns by spacing; the outer box and the header rule stay. Full-width tables keep their column lines.
+
 ## [1.20.2] - 2026-12-05
 
 ### Changed

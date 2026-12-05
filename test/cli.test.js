@@ -803,7 +803,10 @@ test('narrow terminals: nothing wraps, nothing is lost', () => {
   }
 
   const narrow = runWith({ COLUMNS: '60' }, 'report').out;
-  assert.match(narrow, /│ ● │ Traffic Sim/); // status shrinks to its icon
+  assert.match(narrow, /║ t\d +● +Traffic Sim/); // status shrinks to its icon
+  // With detail lines, inner column lines are dropped instead of stopping at each detail line.
+  assert.doesNotMatch(narrow.split('\n').slice(3, -4).join('\n'), /[│┼┴┬]/);
+  assert.match(runWith({ COLUMNS: '250' }, 'report').out, /│ Traffic Sim/); // full width keeps them
   assert.match(narrow, /↳ .*First start \d\d\/\d\d \d\d:\d\d/); // hidden columns move under the row
   assert.match(narrow, /Duration/); // the essentials stay in the table
 

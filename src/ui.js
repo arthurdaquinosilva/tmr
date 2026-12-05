@@ -299,7 +299,11 @@ export function table({ columns: allColumns, rows: allRows, footer: allFooter = 
   }
 
   const b = c.gray;
-  const line = (l, fill, mid, r) => b(l + w.map((x) => fill.repeat(x + 2)).join(mid) + r);
+  // With detail lines under rows, inner column lines would stop and restart at every one
+  // of them, so the table drops them and aligns columns by spacing alone.
+  const open = hidden.length > 0 && rows.some((r) => hidden.some((col) => !isEmpty(r[col.i] ?? '')));
+  const bar = open ? ' ' : b('│');
+  const line = (l, fill, mid, r) => b(l + w.map((x) => fill.repeat(x + 2)).join(open ? fill : mid) + r);
   // A row is as tall as its tallest cell: text wider than its column wraps instead of being cut.
   const row = (cells, style = (s) => s, { wrap = true } = {}) => {
     const parts = cells.map((text, i) => {
@@ -309,7 +313,7 @@ export function table({ columns: allColumns, rows: allRows, footer: allFooter = 
     const height = Math.max(...parts.map((p) => p.length));
     const lines = [];
     for (let k = 0; k < height; k++) {
-      lines.push(b('║') + parts.map((p, i) => ' ' + pad(style(p[k] ?? ''), w[i], columns[i].align) + ' ').join(b('│')) + b('║'));
+      lines.push(b('║') + parts.map((p, i) => ' ' + pad(style(p[k] ?? ''), w[i], columns[i].align) + ' ').join(bar) + b('║'));
     }
     return lines;
   };
@@ -336,7 +340,7 @@ export function table({ columns: allColumns, rows: allRows, footer: allFooter = 
     }
     lines.push(cur);
     return lines.flatMap((l) => wrapText(l, spanW)).map(
-      (l) => b('║') + (first ? ' '.repeat(first - 1) + b('│') : '') + ' ' + pad(clip(l, spanW), spanW) + ' ' + b('║'),
+      (l) => b('║') + (first ? ' '.repeat(first - 1) + bar : '') + ' ' + pad(clip(l, spanW), spanW) + ' ' + b('║'),
     );
   };
 
