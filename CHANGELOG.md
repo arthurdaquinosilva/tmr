@@ -3,6 +3,12 @@
 All notable changes to this project are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project uses [Semantic Versioning](https://semver.org/).
 
+## [1.20.1] - 2026-12-05
+
+### Fixed
+
+- A live view (`--watch`) could keep drawing at its old width after the window shrank, so the table ran past the right edge. Node only updates its idea of the window size when the terminal sends a resize signal, and some terminals and multiplexers don't send it to tmr. tmr now asks the terminal for its size on every frame.
+
 ## [1.20.0] - 2026-12-05
 
 ### Changed

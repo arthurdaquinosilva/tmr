@@ -85,7 +85,14 @@ export const fail = (msg) => console.error(`${c.red('✖')} ${msg}`);
 export function termWidth() {
   const env = Number(process.env.COLUMNS);
   if (env > 0) return env;
-  return process.stdout.isTTY ? process.stdout.columns || 0 : 0;
+  if (!process.stdout.isTTY) return 0;
+  // Ask the terminal now: Node's cached .columns only updates on SIGWINCH, which
+  // some terminals and multiplexers never send, so a live view would keep its old width.
+  const size = [0, 0];
+  // @ts-ignore: the tty handle is internal, but it is how Node itself reads the size
+  const handle = process.stdout._handle;
+  if (handle?.getWindowSize && handle.getWindowSize(size) === 0 && size[0] > 0) return size[0];
+  return process.stdout.columns || 0;
 }
 
 const ANSI_TOKEN = /\x1b\[[0-9;]*m/y;
