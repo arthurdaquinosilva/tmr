@@ -3,11 +3,82 @@ import fs from 'node:fs';
 import * as T from '../tasks.js';
 import { InputError, formatDate, formatSpan, formatTime, roundUp, startOfDay } from '../time.js';
 import { SEPARATOR, c, ok, statusBadge, table, termWidth, wrapText } from '../ui.js';
-import { behindNote, billing, dur, durShown, forecastText, hasPlan, isOver, leftText, missingText, money, plan, planNotes, requireTask, select, short, stamp, statusCounts, targetMs, tid, watch } from './shared.js';
+import { behindNote, billing, dur, durShown, forecastText, hasPlan, isOver, leftText, missingText, money, plan, planNotes, requireTask, select, short, stamp, statusCounts, tagText, targetMs, tid, watch } from './shared.js';
 
 export function report(ctx) {
-  if (ctx.values.watch) return watch(ctx, renderReport);
-  ok(renderReport(ctx));
+  const by = ctx.values.by ?? 'task';
+  if (!['task', 'tag'].includes(by)) throw new InputError(`Unknown --by "${by}". Use: task, tag`);
+  const render = by === 'tag' ? renderByTag : renderReport;
+  if (ctx.values.watch) return watch(ctx, render);
+  ok(render(ctx));
+}
+
+/** Filters in effect, for footers: "+clientA" · running/paused · today. */
+function filterLabels(pattern, statuses, range) {
+  return [
+    pattern && pattern !== 'all' && (pattern.startsWith('+') ? pattern : `"${pattern}"`),
+    statuses && statuses.join('/'),
+    range && range.label,
+  ].filter(Boolean);
+}
+
+/** One row per tag: how many tasks and how much time it has (tmr r --by tag, tmr tag). */
+export function renderByTag(ctx) {
+  const { db, now, values, positionals } = ctx;
+  const cfg = db.config;
+  const pattern = positionals[0];
+  const { tasks, range, statuses } = select(ctx, pattern);
+  const { rate, round } = billing(values, cfg);
+  const filters = filterLabels(pattern, statuses, range);
+  if (!tasks.length) return c.dim(`No tasks${filters.length ? ` matching ${filters.join(' · ')}` : ' yet. Start one with: tmr start <task> +tag'}`);
+
+  const groups = new Map();
+  let total = 0;
+  for (const t of tasks) {
+    const ms = roundUp(T.totalMs(t, now, range), round);
+    total += ms;
+    const keys = t.tags.length ? t.tags : [null];
+    for (const tag of keys) {
+      const id = tag?.toLowerCase() ?? null;
+      const g = groups.get(id) ?? { tag, tasks: 0, running: 0, ms: 0 };
+      g.tasks++;
+      if (T.statusOf(t) === T.RUNNING) g.running++;
+      g.ms += ms;
+      groups.set(id, g);
+    }
+  }
+  const list = [...groups.values()].sort((a, b) => Number(a.tag == null) - Number(b.tag == null) || b.ms - a.ms || a.tag.localeCompare(b.tag));
+  /** @type {import('../ui.js').Column[]} */
+  const columns = [
+    { header: 'Tag', max: 40, flex: true, min: 8 },
+    { header: 'Tasks', align: 'right' },
+    { header: 'Running', align: 'right', drop: 3 },
+    { header: 'Duration', align: 'right' },
+    { header: 'Share', align: 'right', drop: 2 },
+  ];
+  if (rate) columns.push({ header: 'Amount', align: 'right', drop: 1 });
+  const rows = list.map((g) => {
+    const row = [
+      g.tag == null ? c.dim('(no tag)') : c.cyan(`+${g.tag}`),
+      String(g.tasks),
+      g.running ? c.green(`● ${g.running}`) : c.dim('—'),
+      g.running ? c.green(dur(g.ms)) : dur(g.ms),
+      total ? `${Math.round((g.ms / total) * 100)}%` : c.dim('—'),
+    ];
+    if (rate) row.push(money((g.ms / 3_600_000) * rate, cfg));
+    return row;
+  });
+  const multi = tasks.some((t) => t.tags.length > 1);
+  let right = `${c.dim('Total')} ${c.bold(dur(total))}`;
+  if (rate) right += `  ${c.dim('·')}  ${c.bold(money((total / 3_600_000) * rate, cfg))}`;
+  const footer = [[`${tasks.length} task${tasks.length === 1 ? '' : 's'} · ${(n => `${n} tag${n === 1 ? '' : 's'}`)(list.filter((g) => g.tag != null).length)}`, right]];
+  const notes = [
+    filters.length && `${c.dim('Filter:')} ${filters.join(c.dim(' · '))}`,
+    multi && c.dim('a task with several tags counts in each, the total counts it once'),
+    round && c.dim(`each task rounded up to ${short(round)}`),
+  ].filter(Boolean);
+  if (notes.length) footer.push([notes.join(c.dim(' · ')), '']);
+  return table({ columns, rows, footer });
 }
 
 function renderReport(ctx) {
@@ -18,16 +89,13 @@ function renderReport(ctx) {
 
   const { rate, round } = billing(values, cfg);
 
-  const filters = [
-    pattern && pattern !== 'all' && `"${pattern}"`,
-    statuses && statuses.join('/'),
-    range && range.label,
-  ].filter(Boolean);
+  const filters = filterLabels(pattern, statuses, range);
 
   if (!tasks.length) {
     return c.dim(`No tasks${filters.length ? ` matching ${filters.join(' · ')}` : ' yet. Start one with: tmr start <task>'}`);
   }
 
+  const tagged = tasks.some((t) => t.tags.length);
   // On a narrow terminal, columns go in `drop` order (highest first); Status shrinks to its icon.
   /** @type {import('../ui.js').Column[]} */
   const columns = [
@@ -35,6 +103,7 @@ function renderReport(ctx) {
     { header: 'Status', compact: { at: 8, header: '', cell: (v) => v.replace(/ \w+/, '') } },
     { header: 'Task', max: 32, flex: true, min: 10 },
     { header: 'Description', max: 40, flex: true, min: 8, drop: 7 },
+    ...(tagged ? [{ header: 'Tags', max: 30, flex: true, min: 6, drop: 7.5 }] : []),
     { header: 'First start', align: 'center', drop: 9 },
     { header: 'Last pause', align: 'center', drop: 10 },
     { header: 'Duration', align: 'right' },
@@ -64,6 +133,7 @@ function renderReport(ctx) {
       statusBadge(st),
       t.key,
       t.description || c.dim('—'),
+      ...(tagged ? [tagText(t) || c.dim('—')] : []),
       stamp(T.firstStart(t), cfg),
       stamp(T.lastPause(t), cfg),
       time,
@@ -194,6 +264,7 @@ function exportRows(tasks, ctx, range, { rate, round }) {
       key: t.key,
       status: T.statusOf(t),
       description: t.description,
+      tags: [...t.tags],
       firstActivity: new Date(T.firstActivity(t)).toISOString(),
       lastActivity: new Date(T.lastActivity(t, ctx.now)).toISOString(),
       firstStart: isoOrNull(T.firstStart(t)),
@@ -227,12 +298,12 @@ export function exportTasks(ctx) {
   } else if (format === 'csv') {
     const esc = (v) => (/[",\n]/.test(String(v)) ? `"${String(v).replace(/"/g, '""')}"` : String(v));
     // New columns go at the end so scripts reading the old ones by position keep working.
-    const head = ['task', 'status', 'description', 'first_activity', 'last_activity', 'seconds', 'duration', 'id', 'first_start', 'last_pause', 'due', 'estimate_seconds', 'forecast', 'target_seconds', 'missing_seconds'];
+    const head = ['task', 'status', 'description', 'first_activity', 'last_activity', 'seconds', 'duration', 'id', 'first_start', 'last_pause', 'due', 'estimate_seconds', 'forecast', 'target_seconds', 'missing_seconds', 'tags'];
     if (bill.rate) head.push('amount');
     text = [
       head.join(','),
       ...rows.map((r) =>
-        [r.key, r.status, r.description, r.firstActivity, r.lastActivity, r.seconds, r.duration, r.id, r.firstStart ?? '', r.lastPause ?? '', r.due ?? '', r.estimateSeconds ?? '', r.forecast ?? '', r.targetSeconds ?? '', r.remainingSeconds ?? '', ...(bill.rate ? [r.amount.toFixed(2)] : [])]
+        [r.key, r.status, r.description, r.firstActivity, r.lastActivity, r.seconds, r.duration, r.id, r.firstStart ?? '', r.lastPause ?? '', r.due ?? '', r.estimateSeconds ?? '', r.forecast ?? '', r.targetSeconds ?? '', r.remainingSeconds ?? '', r.tags.map((g) => `+${g}`).join(' '), ...(bill.rate ? [r.amount.toFixed(2)] : [])]
           .map(esc)
           .join(','),
       ),
@@ -241,8 +312,9 @@ export function exportTasks(ctx) {
     const esc = (s) => String(s).replace(/\|/g, '\\|');
     const total = rows.reduce((s, r) => s + r.seconds * 1000, 0);
     const cfg = db.config;
-    const head = ['ID', 'Status', 'Task', 'Description', 'First start', 'Last pause', 'Duration'];
-    const align = ['---:', '---', '---', '---', ':---:', ':---:', '---:'];
+    const tagged = tasks.some((t) => t.tags.length);
+    const head = ['ID', 'Status', 'Task', 'Description', ...(tagged ? ['Tags'] : []), 'First start', 'Last pause', 'Duration'];
+    const align = ['---:', '---', '---', '---', ...(tagged ? ['---'] : []), ':---:', ':---:', '---:'];
     if (bill.rate) head.push('Amount'), align.push('---:');
     const targeted = tasks.some((t) => targetMs(t, cfg));
     const dated = tasks.some((t) => t.due);
@@ -250,7 +322,7 @@ export function exportTasks(ctx) {
     if (targeted) head.push('Missing'), align.push('---:');
     if (dated) head.push('Due', 'Left', 'Forecast'), align.push(':---:', '---:', '---');
     const line = (cells) => `| ${cells.join(' | ')} |`;
-    const totalRow = ['', '', '', '', '', '**Total**', `**${dur(total)}**`];
+    const totalRow = ['', '', '', '', ...(tagged ? [''] : []), '', '**Total**', `**${dur(total)}**`];
     if (bill.rate) totalRow.push(`**${money((total / 3_600_000) * bill.rate, cfg)}**`);
     if (targeted) totalRow.push('');
     if (dated) totalRow.push('', '', '');
@@ -270,6 +342,7 @@ export function exportTasks(ctx) {
           r.status,
           esc(r.key),
           esc(r.description || '—'),
+          ...(tagged ? [esc(tagText(tasks[i], { plain: true }) || '—')] : []),
           stamp(T.firstStart(tasks[i]), cfg, { plain: true }),
           stamp(T.lastPause(tasks[i]), cfg, { plain: true }),
           r.overThreshold ? `${r.duration} ⚑` : r.duration,

@@ -47,7 +47,7 @@ export const COMMANDS = [
   // Tracking
   {
     group: 'Tracking',
-    name: 'start', aliases: ['s'], args: '<task> [description...]',
+    name: 'start', aliases: ['s'], args: '<task> [description...] [+tag...]',
     summary: 'Start a task (resumes it if it already exists; -A = every paused and idle task)',
     options: {
       at: AT,
@@ -60,7 +60,7 @@ export const COMMANDS = [
   },
   {
     group: 'Tracking',
-    name: 'new', aliases: ['create', 'n'], args: '<task> [description...]',
+    name: 'new', aliases: ['create', 'n'], args: '<task> [description...] [+tag...]',
     summary: 'Create a task without starting it (it stays idle)',
     options: PLAN_OPTIONS,
     min: 1, run: cmd.create,
@@ -123,10 +123,11 @@ export const COMMANDS = [
       ...FILTERS,
       rate: { type: 'string', arg: '<n>', desc: 'Hourly rate, adds an Amount column' },
       round: { type: 'string', arg: '<dur>', desc: 'Round each task up, e.g. 15m' },
+      by: { type: 'string', arg: '<what>', desc: 'task (default) or tag: one row per tag' },
       watch: { type: 'boolean', short: 'W', desc: 'Live view, clocks update every second (-w is --week)' },
     },
     max: 1, run: cmd.report, readOnly: true,
-    examples: ['tmr report', 'tmr r db', 'tmr r --today', 'tmr r -s running,paused', 'tmr r "client-*" --since month --rate 80 --round 15m', 'tmr r --today --watch'],
+    examples: ['tmr report', 'tmr r db', 'tmr r +clientA', 'tmr r --by tag --month', 'tmr r --today', 'tmr r -s running,paused', 'tmr r "client-*" --since month --rate 80 --round 15m', 'tmr r --today --watch'],
   },
   {
     group: 'Reports',
@@ -182,6 +183,18 @@ export const COMMANDS = [
     summary: 'Show or set the description of a task',
     options: { clear: { type: 'boolean', desc: 'Remove the description' } },
     min: 1, run: cmd.describe,
+  },
+  {
+    group: 'Editing',
+    name: 'tag', aliases: ['tags'], args: '[task] [tags...]',
+    summary: 'Tag a task (no task = every tag with its time; filter reports with +tag)',
+    options: {
+      remove: { type: 'boolean', short: 'r', desc: 'Remove these tags instead' },
+      clear: { type: 'boolean', desc: 'Remove every tag of the task' },
+      ...FILTERS,
+    },
+    run: cmd.tag,
+    examples: ['tmr tag api clientA billable', 'tmr start api "REST work" +clientA', 'tmr tag api -r billable', 'tmr tag                 # time per tag', 'tmr tag --month', 'tmr r +clientA --month --rate 80'],
   },
   {
     group: 'Editing',

@@ -88,8 +88,51 @@ export function implicitRunning(db, now, verb) {
   );
 }
 
+// ───────────────────────── tags ─────────────────────────
+
+const TAG_RE = /^[\p{L}_][\p{L}\p{N}_:./-]{0,39}$/u;
+
+/** Validate a tag typed with or without its +. */
+export function parseTag(raw) {
+  const tag = String(raw).trim().replace(/^\+/, '');
+  if (!TAG_RE.test(tag)) {
+    throw new InputError(`Invalid tag "${raw}". Tags start with a letter and use letters, digits, _ : . / - (up to 40), e.g. +clientA`);
+  }
+  return tag;
+}
+
+/** Split typed words into tags (+word) and the rest (the description). */
+export function splitTags(words) {
+  const tags = [];
+  const rest = [];
+  for (const w of words.join(' ').split(/\s+/).filter(Boolean)) {
+    if (/^\+[\p{L}_]/u.test(w)) tags.push(parseTag(w));
+    else rest.push(w);
+  }
+  return { tags, description: rest.join(' ') };
+}
+
+export const hasTag = (task, tag) => task.tags.some((g) => g.toLowerCase() === tag.toLowerCase());
+
+/** Add tags to a task, ignoring ones it has (case-insensitively). Returns the ones added. */
+export function addTags(task, tags) {
+  const added = [];
+  for (const tag of tags) if (!hasTag(task, tag)) task.tags.push(tag), added.push(tag);
+  return added;
+}
+
+/** "+clientA +billable" (dimmed), or '' without tags. */
+export const tagText = (task, { plain = false } = {}) => {
+  const text = task.tags.map((g) => `+${g}`).join(' ');
+  return plain || !text ? text : c.cyan(text);
+};
+
 export function matcher(pattern) {
   if (!pattern || pattern === 'all') return () => true;
+  if (pattern.startsWith('+')) {
+    const tag = parseTag(pattern);
+    return (t) => hasTag(t, tag);
+  }
   const id = pattern.match(ID_RE);
   if (id) return (t) => t.id === Number(id[1]);
   if (pattern.includes('*')) {

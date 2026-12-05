@@ -462,7 +462,7 @@ test('an old data file without ids gets them, oldest task first', () => {
   assert.match(report, /║ t2 │ ○ idle\s+│ newer/);
   run('new', 'third');
   const data = db();
-  assert.equal(data.version, 2);
+  assert.equal(data.version, 3);
   assert.deepEqual([data.tasks.older.id, data.tasks.newer.id, data.tasks.third.id], [1, 2, 3]);
 });
 
@@ -562,9 +562,9 @@ test('log and exports show when a task first started and was last paused', () =>
   assert.equal(json.find((t) => t.key === 'idle-one').firstStart, null);
 
   const csv = run('export', '-f', 'csv').out.trim().split('\n');
-  assert.equal(csv[0], 'task,status,description,first_activity,last_activity,seconds,duration,id,first_start,last_pause,due,estimate_seconds,forecast,target_seconds,missing_seconds');
+  assert.equal(csv[0], 'task,status,description,first_activity,last_activity,seconds,duration,id,first_start,last_pause,due,estimate_seconds,forecast,target_seconds,missing_seconds,tags');
   const apiLine = csv.find((l) => l.startsWith('api,'));
-  assert.ok(apiLine.endsWith(`,t2,${api.sessions[0].start},${api.sessions[0].end},,,,,`));
+  assert.ok(apiLine.endsWith(`,t2,${api.sessions[0].start},${api.sessions[0].end},,,,,,`));
 });
 
 test('markdown export has ids, the threshold flag, and optional rate/round', () => {
@@ -826,8 +826,63 @@ for (const version of ['1.0.0', '1.4.0', '1.9.0', '1.13.0']) {
 
     // The first write upgrades the file; undo gives back the old file exactly.
     assert.equal(run('add', 'Git Task', '1m').code, 0);
-    assert.equal(db().version, 2);
+    assert.equal(db().version, 3);
     assert.equal(run('undo').code, 0);
     assert.equal(fs.readFileSync(path.join(home, 'db.json'), 'utf8'), original);
   });
 }
+
+test('tags: +word on start/new, tag command, +tag filters, --by tag', () => {
+  const { run, db } = setup();
+  assert.match(run('start', 'api', 'REST work', '+clientA', '+billable', '--at', '2h').out, /\+clientA \+billable/);
+  run('new', 'docs', '+ClientA'); // same tag, any case
+  run('add', 'docs', '1h');
+  run('start', 'web', '+clientB', '--at', '30m');
+  run('add', 'misc', '20m');
+  const tasks = () => Object.fromEntries(Object.values(db().tasks).map((t) => [t.key, t]));
+  assert.equal(tasks().api.description, 'REST work');
+  assert.deepEqual(tasks().api.tags, ['clientA', 'billable']);
+  assert.deepEqual(tasks().docs.tags, ['ClientA']);
+  assert.equal(db().version, 3);
+
+  run('tag', 'misc', 'internal', 'ops');
+  assert.deepEqual(tasks().misc.tags, ['internal', 'ops']);
+  assert.match(run('tag', 'misc', 'internal').out, /already has \+internal/);
+  run('tag', 'api', '-r', 'billable');
+  assert.deepEqual(tasks().api.tags, ['clientA']);
+  assert.match(run('tag', 'api', '-r', 'nope').err, /doesn't have \+nope/);
+  run('tag', 'misc', '--clear');
+  assert.deepEqual(tasks().misc.tags, []);
+  assert.match(run('tag', 'misc', '+1bad').err, /Invalid tag/);
+  run('start', 'api', '+late'); // already running: still adds the tag
+  assert.deepEqual(tasks().api.tags, ['clientA', 'late']);
+
+  const filtered = run('report', '+clienta').out;
+  assert.match(filtered, /api/);
+  assert.match(filtered, /docs/);
+  assert.doesNotMatch(filtered, /web|misc/);
+  assert.match(filtered, /Tags/);
+
+  const byTag = run('tag').out;
+  assert.match(byTag, /\+clientA\s+│\s+2 │.*│ 03h 00m 0\ds │\s+\d+% ║/);
+  assert.match(byTag, /\(no tag\)\s+│\s+1 │/);
+  assert.match(byTag, /several tags counts in each/);
+  const noSecs = (x) => x.replace(/\d\dh \d\dm \d\ds/g, '');
+  assert.equal(noSecs(run('report', '--by', 'tag').out), noSecs(byTag)); // same view
+  assert.match(run('report', '--by', 'nope').err, /Unknown --by/);
+
+  const json = JSON.parse(run('export').out);
+  assert.deepEqual(json.find((r) => r.key === 'api').tags, ['clientA', 'late']);
+  assert.match(run('export', '-f', 'csv').out.split('\n')[0], /,tags$/);
+  assert.match(run('export', '-f', 'md').out, /\| Tags \|/);
+  assert.deepEqual(JSON.parse(run('st', '--json').out).tasks.find((t) => t.key === 'api').tags, ['clientA', 'late']);
+});
+
+test('a file with tags is refused by versions that would drop them', () => {
+  const { home, run } = setup();
+  run('start', 'api', '+x');
+  const data = JSON.parse(fs.readFileSync(path.join(home, 'db.json'), 'utf8'));
+  data.version = 99;
+  fs.writeFileSync(path.join(home, 'db.json'), JSON.stringify(data));
+  assert.match(run('report').err, /newer version of tmr/);
+});

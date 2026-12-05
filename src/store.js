@@ -3,7 +3,8 @@ import os from 'node:os';
 import path from 'node:path';
 
 // v2: tasks have a numeric id (shown as t1, t2…) and the file keeps nextId.
-export const SCHEMA_VERSION = 2;
+// v3: tasks have tags. Older versions refuse v3 files instead of dropping the tags.
+export const SCHEMA_VERSION = 3;
 
 export const DEFAULT_CONFIG = {
   exclusive: false, // starting a task pauses every other running task
@@ -68,6 +69,7 @@ function normalizeTask(mapKey, raw, file) {
     id: validId(raw.id) ? raw.id : null,
     key: typeof raw.key === 'string' && raw.key.trim() ? raw.key : mapKey,
     description: typeof raw.description === 'string' ? raw.description : '',
+    tags: Array.isArray(raw.tags) ? [...new Map(raw.tags.filter((g) => typeof g === 'string' && g).map((g) => [g.toLowerCase(), g])).values()] : [],
     createdAt: validDate(raw.createdAt) ? raw.createdAt : (sessions[0]?.start ?? adjustments[0]?.at ?? new Date().toISOString()),
     // A finished task can't have a running session.
     finishedAt: validDate(raw.finishedAt) && !(sessions.length && !sessions.at(-1).end) ? raw.finishedAt : null,

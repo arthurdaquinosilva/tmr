@@ -1,5 +1,6 @@
 // Task model. A task is plain JSON:
-// { key, description, createdAt, finishedAt, due, estimate, sessions: [{start, end?}], adjustments: [{ms, at, note}] }
+// { key, description, tags, createdAt, finishedAt, due, estimate, sessions: [{start, end?}], adjustments: [{ms, at, note}] }
+// tags are short labels like "clientA" (shown as +clientA), unique ignoring case.
 // due is an ISO date or null; estimate is this task's own target (hours it should get), in ms,
 // or null to use the threshold setting. Users see it as the task's "target".
 // Status is derived, never stored, so it can't drift out of sync with the data.
@@ -18,7 +19,7 @@ const ms = (d) => new Date(d).getTime();
 const iso = (t) => new Date(t).toISOString();
 
 export function createTask(key, now) {
-  return { id: null, key, description: '', createdAt: iso(now), finishedAt: null, due: null, estimate: null, sessions: [], adjustments: [] };
+  return { id: null, key, description: '', tags: [], createdAt: iso(now), finishedAt: null, due: null, estimate: null, sessions: [], adjustments: [] };
 }
 
 export function openSession(task) {

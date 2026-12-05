@@ -2,6 +2,7 @@ import * as T from '../tasks.js';
 import { InputError, formatTime, parseAt } from '../time.js';
 import { c, ok, statusIcon, truncate } from '../ui.js';
 import { addTask, applyPlanOptions, byStatus, findTask, implicitRunning, name, requireTask, short, showPlan, taskKey } from './shared.js';
+import { addTags, splitTags, tagText } from './shared.js';
 
 // ───────────────────────── tracking ─────────────────────────
 
@@ -47,14 +48,15 @@ function startOne(ctx, { exclusive = false } = {}) {
   const { db, now, positionals, values } = ctx;
   let task = findTask(db, positionals[0]); // by id (t3) or name
   const key = task ? task.key : taskKey(positionals[0]);
-  const description = positionals.slice(1).join(' ').trim();
+  const { tags, description } = splitTags(positionals.slice(1));
   const at = values.at ? parseAt(values.at, now) : now;
 
   if (task && T.statusOf(task) === T.RUNNING) {
     if (exclusive || values.exclusive) pauseOthers(ctx, task, at);
     if (description) task.description = description;
+    const added = addTags(task, tags);
     applyPlanOptions(ctx, task);
-    ctx.dirty = Boolean(description || values.due || values.target || values.estimate) || ctx.dirty;
+    ctx.dirty = Boolean(description || added.length || values.due || values.target || values.estimate) || ctx.dirty;
     ok(`${statusIcon(T.RUNNING)} ${name(task)} is already running ${c.dim(`· session ${short(T.sessionMs(T.openSession(task), now))} · total ${short(T.totalMs(task, now))}`)}`);
     return;
   }
@@ -67,11 +69,12 @@ function startOne(ctx, { exclusive = false } = {}) {
   }
   const { before } = T.start(task, at, now);
   if (description) task.description = description;
+  addTags(task, tags);
   applyPlanOptions(ctx, task);
 
   const verb = created || before === T.IDLE ? 'Started ' : before === T.FINISHED ? 'Reopened' : 'Resumed ';
   const extra = created || before === T.IDLE ? '' : c.dim(` · total so far ${short(T.totalMs(task, now))}`);
-  ok(`${statusIcon(T.RUNNING)} ${c.green(verb)} ${name(task)}${atSuffix(ctx, at)}${extra}`);
+  ok(`${statusIcon(T.RUNNING)} ${c.green(verb)} ${name(task)}${tags.length ? ` ${tagText(task)}` : ''}${atSuffix(ctx, at)}${extra}`);
   if (values.due || values.target || values.estimate) showPlan(ctx, task);
   ctx.dirty = true;
 }
@@ -84,12 +87,13 @@ export function create(ctx) {
     throw new T.TaskError(`"${existing.key}" already exists (${T.statusOf(existing)}). Start it with: tmr start "${existing.key}"`);
   }
   const key = taskKey(positionals[0]);
-  const description = positionals.slice(1).join(' ').trim();
+  const { tags, description } = splitTags(positionals.slice(1));
   const task = T.createTask(key, now);
   task.description = description;
+  addTags(task, tags);
   applyPlanOptions(ctx, task); // before adding, so a bad --due leaves nothing behind
   addTask(db, task);
-  ok(`${statusIcon(T.IDLE)} ${c.green('Created ')} ${name(task)}${description ? c.dim(` · ${truncate(description, 40)}`) : ''} ${c.dim(`· start it with: tmr start "${key}"`)}`);
+  ok(`${statusIcon(T.IDLE)} ${c.green('Created ')} ${name(task)}${task.tags.length ? ` ${tagText(task)}` : ''}${description ? c.dim(` · ${truncate(description, 40)}`) : ''} ${c.dim(`· start it with: tmr start "${key}"`)}`);
   if (task.due || task.estimate) showPlan(ctx, task);
   ctx.dirty = true;
 }

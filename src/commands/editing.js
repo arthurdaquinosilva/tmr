@@ -5,6 +5,8 @@ import { HISTORY_SIZE, load, readHistory, travel } from '../store.js';
 import { InputError, formatDate, formatTime, parseDuration } from '../time.js';
 import { c, clip, ok, pad, statusIcon, termWidth } from '../ui.js';
 import { addTask, byStatus, findTask, name, parseStatuses, requireTask, select, short, taskKey, tid } from './shared.js';
+import { addTags, hasTag, parseTag, tagText } from './shared.js';
+import { renderByTag } from './reports.js';
 
 // ───────────────────────── editing ─────────────────────────
 
@@ -20,6 +22,42 @@ export function describe(ctx) {
   task.description = ctx.values.clear ? '' : text;
   ok(`${c.green('✔')} ${ctx.values.clear ? 'Cleared description of' : 'Updated description of'} ${name(task)}`);
   ctx.dirty = true;
+}
+
+/** Show, add or remove a task's tags; with no task, list every tag and its time. */
+export function tag(ctx) {
+  const { db, positionals, values } = ctx;
+  if (!positionals.length) {
+    if (values.remove || values.clear) throw new InputError('Say which task: tmr tag <task> --remove <tag>');
+    return void ok(renderByTag(ctx));
+  }
+  const [key, ...words] = positionals;
+  const task = requireTask(db, key);
+  const tags = words.flatMap((w) => w.split(/[\s,]+/)).filter(Boolean).map(parseTag);
+  if (values.clear) {
+    if (tags.length) throw new InputError('Give tags or --clear, not both');
+    if (!task.tags.length) return void ok(c.dim(`${task.key} has no tags`));
+    const old = tagText(task);
+    task.tags = [];
+    ctx.dirty = true;
+    return void ok(`${c.green('✔')} Removed ${old} from ${name(task)}`);
+  }
+  if (!tags.length) {
+    if (values.remove) throw new InputError('Which tags? tmr tag <task> --remove clientA');
+    return void ok(task.tags.length ? tagText(task) : c.dim(`${task.key} has no tags. Add some: tmr tag ${tid(task)} clientA billable`));
+  }
+  if (values.remove) {
+    const missing = tags.filter((g) => !hasTag(task, g));
+    if (missing.length === tags.length) throw new T.TaskError(`${task.key} doesn't have ${missing.map((g) => `+${g}`).join(' ')}`);
+    task.tags = task.tags.filter((g) => !tags.some((x) => x.toLowerCase() === g.toLowerCase()));
+    ctx.dirty = true;
+    ok(`${c.green('✔')} Removed ${tags.filter((g) => !missing.includes(g)).map((g) => `+${g}`).join(' ')} from ${name(task)}${task.tags.length ? c.dim(` · now ${tagText(task, { plain: true })}`) : ''}`);
+    return;
+  }
+  const added = addTags(task, tags);
+  if (!added.length) return void ok(c.dim(`${task.key} already has ${tags.map((g) => `+${g}`).join(' ')}`));
+  ctx.dirty = true;
+  ok(`${c.green('✔')} Tagged ${name(task)} ${tagText(task)}`);
 }
 
 export function rename(ctx) {

@@ -3,6 +3,19 @@
 All notable changes to this project are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project uses [Semantic Versioning](https://semver.org/).
 
+## [1.16.0] - 2026-12-05
+
+### Added
+
+- Tags. `tmr start api "REST work" +clientA` tags a task as it starts (also on `new` and `switch`). `tmr tag <task> <tags…>` adds tags, `-r` removes them and `--clear` removes all.
+- `tmr r +clientA` (and `export`, `rm`) shows only the tasks with that tag.
+- `tmr r --by tag` and `tmr tag` show one row per tag: tasks, how many are running, time and share. Works with every filter, `--rate` and `--watch`.
+- The report gets a **Tags** column once a task has tags. Exports include them: `tags` in JSON and `status --json`, a `tags` column at the end of the CSV, and a Tags column in markdown.
+
+### Changed
+
+- The data file is now schema v3. Older versions of tmr refuse to open it rather than silently dropping the tags.
+
 ## [1.15.0] - 2026-12-05
 
 ### Changed

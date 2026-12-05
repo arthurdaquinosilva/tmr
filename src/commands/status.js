@@ -1,7 +1,7 @@
 import * as T from '../tasks.js';
 import { InputError, formatAgo, formatClock, formatTime, startOfDay } from '../time.js';
 import { c, flow, ok, pad, statusBadge, statusIcon, truncate, width } from '../ui.js';
-import { STATUS_ORDER, behindNote, byStatus, dur, durShown, isOver, plan, planSummary, stamp, tid, watch } from './shared.js';
+import { STATUS_ORDER, behindNote, byStatus, dur, durShown, isOver, plan, planSummary, stamp, tagText, tid, watch } from './shared.js';
 
 // ───────────────────────── status ─────────────────────────
 
@@ -49,6 +49,7 @@ function renderStatus(ctx) {
             pad(detail, 24),
             durShown(T.totalMs(t, now), ctx.db.config, { task: t }),
             due,
+            tagText(t),
             desc,
           ],
           { indent: idW + 4 },
@@ -86,6 +87,7 @@ function statusJson(ctx) {
         key: t.key,
         status: T.statusOf(t),
         description: t.description,
+        tags: [...t.tags],
         since: s ? s.start : null,
         sessionSeconds: s ? secs(T.sessionMs(s, now)) : null,
         totalSeconds: secs(T.totalMs(t, now)),

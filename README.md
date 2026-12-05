@@ -24,8 +24,8 @@ It has no dependencies and needs Node ≥ 22.
 From a release (pick any version on the [releases page](https://github.com/arthurdaquinosilva/tmr/releases)):
 
 ```sh
-gh release download v1.15.0 -R arthurdaquinosilva/tmr -p '*.tgz' -D /tmp
-npm install -g /tmp/tmr-1.15.0.tgz
+gh release download v1.16.0 -R arthurdaquinosilva/tmr -p '*.tgz' -D /tmp
+npm install -g /tmp/tmr-1.16.0.tgz
 ```
 
 From a clone (handy if you want to hack on it, since `git pull` updates the command):
@@ -71,6 +71,21 @@ tmr undo 3                     # the last 3 changes at once
 tmr redo                       # put back what undo took away
 tmr history                    # every change you can undo, with the command that made it
 ```
+
+## Tags
+
+Tag tasks by client, project or anything else, then report on them.
+
+```sh
+tmr start api "REST work" +clientA +billable   # +word is a tag; the rest is the description
+tmr tag docs clientA                           # tag an existing task (+ is optional here)
+tmr tag api -r billable                        # remove a tag (--clear removes all)
+tmr tag                                        # time per tag (same as tmr r --by tag)
+tmr r +clientA --month --rate 80               # only tasks tagged +clientA
+tmr r --by tag --week                          # one row per tag, with its share of the time
+```
+
+Tags ignore case (`+ClientA` and `+clienta` are the same tag). A task with several tags counts in each tag's row, and once in the total.
 
 ## Reports
 
