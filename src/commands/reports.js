@@ -106,9 +106,10 @@ function renderReport(ctx) {
   const columns = [
     { header: 'ID', align: 'right' },
     { header: 'Status', compact: { at: 8, header: '', cell: (v) => v.replace(/ \w+/, '') } },
-    { header: 'Task', max: 32, flex: true, min: 10 },
-    { header: 'Description', max: 40, flex: true, min: 8, drop: 7 },
-    ...(tagged ? [{ header: 'Tags', max: 30, flex: true, min: 6, drop: 7.5 }] : []),
+    { header: 'Task', max: 32, flex: true, min: 12 },
+    { header: 'Description', max: 40, flex: true, min: 16, drop: 7 },
+    // Tags wrap between tags, never inside one: the column is at least as wide as the longest.
+    ...(tagged ? [{ header: 'Tags', max: 30, flex: true, min: Math.min(30, Math.max(6, ...tasks.flatMap((t) => t.tags.map((g) => g.length + 1)))), drop: 7.5 }] : []),
     { header: 'First start', align: 'center', drop: 9 },
     { header: 'Last pause', align: 'center', drop: 10 },
     { header: 'Duration', align: 'right' },

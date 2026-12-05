@@ -1,6 +1,6 @@
 import * as T from '../tasks.js';
 import { InputError, formatSpan, parseDue } from '../time.js';
-import { c, flow, ok, pad, truncate, width } from '../ui.js';
+import { c, flow, ok, pad, width } from '../ui.js';
 import { behindNote, byStatus, forecastText, missingText, name, parseEstimate, parseStatuses, plan, planNotes, planSummary, requireTask, short, showPlan, stamp, targetMs, tid } from './shared.js';
 
 // ───────────────────────── planning ─────────────────────────
@@ -33,7 +33,7 @@ function setAll(ctx, { field, what, parse, show }) {
     const w = Math.min(32, Math.max(...targets.map((t) => width(t.key))));
     for (const t of targets) {
       const f = forecasts.get(t);
-      ok(flow([`  ${pad(c.dim(tid(t)), 4, 'right')}  ${pad(c.bold(truncate(t.key, w)), w)}`, (f && planSummary(f)) || missingText(t, ctx)], { indent: 8 }));
+      ok(flow([`  ${pad(c.dim(tid(t)), 4, 'right')}  ${pad(c.bold(t.key), w)}`, (f && planSummary(f)) || missingText(t, ctx)], { indent: 8 }));
     }
     const behind = behindNote(forecasts);
     if (behind) ok(`  ${c.red(behind)}`);
@@ -68,7 +68,7 @@ function listPlan(ctx) {
     const due = f.due != null ? stamp(f.due, cfg) : c.dim('no deadline');
     const missing = f.target ? (f.remaining ? `${short(f.remaining)} missing` : c.green('✔ reached')) : c.dim('no target');
     const left = f.due != null ? (f.state === 'overdue' ? '' : `${formatSpan(f.available)} left`) : '';
-    ok(flow([`  ${pad(c.dim(tid(t)), 4, 'right')}  ${pad(c.bold(truncate(t.key, w)), w)}`, pad(due, 11), pad(missing, 16), pad(left, 13), f.due != null ? forecastText(f) : ''], { indent: 8 }));
+    ok(flow([`  ${pad(c.dim(tid(t)), 4, 'right')}  ${pad(c.bold(t.key), w)}`, pad(due, 11), pad(missing, 16), pad(left, 13), f.due != null ? forecastText(f) : ''], { indent: 8 }));
   }
   const notes = planNotes(forecasts, cfg);
   if (notes.length) ok(`\n  ${notes.join(c.dim(' · '))}`);

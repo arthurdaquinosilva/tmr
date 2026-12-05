@@ -3,6 +3,21 @@
 All notable changes to this project are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project uses [Semantic Versioning](https://semver.org/).
 
+## [1.20.0] - 2026-12-05
+
+### Changed
+
+- Narrow windows no longer hide anything. Columns that don't fit move under their row, labelled (`↳ Due 06/12 23:59 · Left 1d 11h`), instead of disappearing; empty values are skipped. The "Hidden to fit" note is gone.
+- Long names, descriptions and tags wrap inside their cell instead of being cut with "…", at any width (the report used to cut tasks at 32 and descriptions at 40 characters even on a wide screen). `status` and `due` no longer cut them either.
+- After moving columns out, the table puts back the ones that fit again, so it uses the whole window. Status shrinks to its icon only while that leaves room for a real column.
+- Wrapped lines keep `✔ fits` and `1d 11h` together.
+- In a narrow timesheet, days with hours move under their row as a last resort, oldest first, before the Task column gets squeezed.
+
+### Fixed
+
+- A word wider than its column lost its end (`docs` became `do…`). It is now split across lines.
+- A writer waiting for the data file lock gives up after 15s instead of 5s, so a busy machine no longer makes a command fail.
+
 ## [1.19.0] - 2026-12-05
 
 ### Added

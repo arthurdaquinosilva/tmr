@@ -1,6 +1,6 @@
 import * as T from '../tasks.js';
 import { InputError, formatAgo, formatClock, startOfDay } from '../time.js';
-import { c, flow, ok, pad, statusBadge, statusIcon, termWidth, truncate, width, wrapText } from '../ui.js';
+import { c, flow, ok, pad, statusBadge, statusIcon, termWidth, width, wrapText } from '../ui.js';
 import { STATUS_ORDER, behindNote, byStatus, clockOrDate, dur, durShown, forgottenLines, isOver, plan, planSummary, stamp, tagText, tid, watch } from './shared.js';
 
 // ───────────────────────── status ─────────────────────────
@@ -49,14 +49,14 @@ function renderStatus(ctx) {
       } else {
         detail = c.dim(`last active ${formatAgo(now - T.lastActivity(t, now))}`);
       }
-      const desc = t.description ? c.dim(truncate(t.description, 40)) : '';
+      const desc = t.description ? c.dim(t.description) : '';
       const f = forecasts.get(t);
       const ftext = f ? planSummary(f) : '';
       const due = ftext ? `${f.due != null ? c.dim(`due ${stamp(f.due, ctx.db.config)} · `) : ''}${ftext}` : '';
       lines.push(
         flow(
           [
-            `  ${pad(c.dim(tid(t)), idW, 'right')}  ${pad(statusBadge(st), 10)}  ${pad(c.bold(truncate(t.key, nameW)), nameW)}`,
+            `  ${pad(c.dim(tid(t)), idW, 'right')}  ${pad(statusBadge(st), 10)}  ${pad(c.bold(t.key), nameW)}`,
             pad(detail, 30),
             durShown(T.totalMs(t, now), ctx.db.config, { task: t }),
             due,

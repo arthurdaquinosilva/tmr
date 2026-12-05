@@ -1,6 +1,6 @@
 import * as T from '../tasks.js';
 import { InputError, formatTime, parseAt } from '../time.js';
-import { c, ok, statusIcon, truncate } from '../ui.js';
+import { c, ok, statusIcon } from '../ui.js';
 import { addTags, addTask, applyPlanOptions, byStatus, clockOrDate, findTask, forgotten, forgottenLines, implicitRunning, name, requireTask, short, showPlan, similarNames, splitTags, tagText, taskKey, tid } from './shared.js';
 
 // ───────────────────────── tracking ─────────────────────────
@@ -100,7 +100,7 @@ export function create(ctx) {
   addTags(task, tags);
   applyPlanOptions(ctx, task); // before adding, so a bad --due leaves nothing behind
   addTask(db, task);
-  ok(`${statusIcon(T.IDLE)} ${c.green('Created ')} ${name(task)}${task.tags.length ? ` ${tagText(task)}` : ''}${description ? c.dim(` · ${truncate(description, 40)}`) : ''} ${c.dim(`· start it with: tmr start "${key}"`)}`);
+  ok(`${statusIcon(T.IDLE)} ${c.green('Created ')} ${name(task)}${task.tags.length ? ` ${tagText(task)}` : ''}${description ? c.dim(` · ${description}`) : ''} ${c.dim(`· start it with: tmr start "${key}"`)}`);
   if (task.due || task.estimate) showPlan(ctx, task);
   ctx.dirty = true;
 }

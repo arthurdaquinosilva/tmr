@@ -106,13 +106,14 @@ function renderSheet(ctx) {
   const cell = (ms) => (ms ? hm(ms) : c.dim('·'));
   /** @type {import('../ui.js').Column[]} */
   const columns = [
-    { header: s.by === 'tag' ? 'Tag' : 'Task', max: 32, flex: true, min: 6 },
+    { header: s.by === 'tag' ? 'Tag' : 'Task', max: 32, flex: true, min: 8 },
     // When space is short: headers shrink to "Mo 30", then empty days go first.
     ...s.list.map((b, i) => ({
       header: b.label,
       align: /** @type {const} */ ('right'),
       compact: { at: 9, header: b.short, cell: (v) => v },
-      ...(s.totals[i] ? {} : { drop: 5 }),
+      // Empty days go first; days with hours only when nothing else fits, oldest first (they move under each row).
+      drop: s.totals[i] ? 1 + (s.list.length - i) / 100 : 5,
     })),
     { header: 'Total', align: 'right' },
   ];

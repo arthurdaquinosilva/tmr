@@ -765,28 +765,45 @@ test('forecast: Left column, why a task will not fit, done and overdue tasks nev
   assert.match(r, /⚑ 3 deadlines at risk/);
 });
 
-test('narrow terminals: tables hide columns and lines never wrap', () => {
+test('narrow terminals: nothing wraps, nothing is lost', () => {
   const { run, runWith } = setup();
   run('config', 'threshold', '6h');
-  run('new', 'Factory Game', 'conveyor belts and power', '--due', '3d');
+  run('new', 'Factory Game', 'conveyor belts and power', '--due', '3d', '+clientA');
   run('start', 'Traffic Sim', 'lanes', '--at', '30m');
+  run('start', 'Supercalifragilistic task name');
   const widest = (out) => Math.max(...out.split('\n').map((l) => [...l].length));
+  // Every word of every cell, as shown on a wide screen (borders and the live seconds aside).
+  const words = (out) =>
+    new Set(
+      out
+        .replace(/[║│╔╗╚╝╟╢╤╧┼┴═─↳·]/g, ' ')
+        .replace(/\d\dh \d\dm \d\ds/g, ' ')
+        .split(/\s+/)
+        .filter((x) => x.length > 1),
+    );
 
-  const wide = runWith({ COLUMNS: '200' }, 'report').out;
+  const wide = runWith({ COLUMNS: '250' }, 'report').out;
   assert.match(wide, /First start/);
-  assert.doesNotMatch(wide, /Hidden to fit/);
+  assert.doesNotMatch(wide, /↳/);
+  const want = [...words(wide)].filter((x) => !['ID', 'Status', 'First', 'start', 'Last', 'pause', 'Due', 'Left', 'Forecast', 'Missing', 'Description', 'Tags', 'Task', 'Duration'].includes(x));
 
   for (const cols of [100, 80, 60, 40]) {
     for (const args of [['report'], ['status', '-A'], ['due'], ['log', 'Factory Game']]) {
       const out = runWith({ COLUMNS: String(cols) }, ...args).out;
       assert.ok(widest(out) <= cols, `tmr ${args.join(' ')} at ${cols} columns is ${widest(out)} wide:\n${out}`);
     }
+    const narrow = runWith({ COLUMNS: String(cols) }, 'report').out;
+    const have = words(narrow);
+    // A word wider than its column is split across lines, in order.
+    assert.match(narrow, /Super/);
+    const lost = want.filter((x) => x !== 'Supercalifragilistic' && !have.has(x));
+    assert.deepEqual(lost, [], `at ${cols} columns the report lost ${lost.join(', ')}:\n${narrow}`);
   }
 
   const narrow = runWith({ COLUMNS: '60' }, 'report').out;
-  assert.match(narrow, /Hidden to fit: Last pause, First start/);
   assert.match(narrow, /│ ● │ Traffic Sim/); // status shrinks to its icon
-  assert.match(narrow, /Duration/); // the essentials stay
+  assert.match(narrow, /↳ .*First start \d\d\/\d\d \d\d:\d\d/); // hidden columns move under the row
+  assert.match(narrow, /Duration/); // the essentials stay in the table
 
   // Piped output with no COLUMNS keeps every column.
   assert.match(run('report').out, /First start/);

@@ -131,17 +131,38 @@ export function clip(s, max) {
  */
 export function wrapText(s, max) {
   if (!max || width(s) <= max) return [s];
-  const words = String(s).split(' ');
+  // Keep "✔ fits", "· due" and "1d 11h" together: a symbol stays with the next word, a span with its unit.
+  const words = [];
+  for (const word of String(s).split(' ')) {
+    const prev = words.length ? strip(words.at(-1)).split(' ').at(-1) : '';
+    const glue = /^[^\p{L}\p{N}\s]$/u.test(prev) || (/^\d+[dh]$/.test(prev) && /^\d\d[hm]\b/.test(strip(word)));
+    if (glue && width(words.at(-1) + ' ' + word) <= max) words[words.length - 1] += ' ' + word;
+    else words.push(word);
+  }
   const lines = [];
   let line = '';
   let seen = '';
   for (const word of words) {
     if (width(word) > max) {
-      // A single word longer than a line: cut it rather than overflow.
+      // A single word longer than a line: split it across lines, losing nothing.
       if (width(line)) lines.push(line + (enabled ? '\x1b[0m' : ''));
-      lines.push(seen + clip(word, max));
-      for (const t of tokens(word)) if (t.esc) seen += t.esc;
-      line = seen;
+      let chunk = seen;
+      let cw = 0;
+      for (const t of tokens(word)) {
+        if (t.esc) {
+          chunk += t.esc;
+          seen += t.esc;
+          continue;
+        }
+        if (cw + t.w > max) {
+          lines.push(chunk + (enabled ? '\x1b[0m' : ''));
+          chunk = seen;
+          cw = 0;
+        }
+        chunk += t.ch;
+        cw += t.w;
+      }
+      line = chunk;
       continue;
     }
     const candidate = width(line) ? `${line} ${word}` : line + word;
@@ -151,15 +172,16 @@ export function wrapText(s, max) {
     } else line = candidate;
     for (const t of tokens(word)) if (t.esc) seen += t.esc;
   }
-  lines.push(line);
+  if (width(line) || !lines.length) lines.push(line);
   return lines;
 }
 
 /**
  * Box table.
  *   columns: [{ header, align?, max?, flex?, min?, drop?, compact? }]
- *     flex     the column shrinks (truncating its cells) to fit the terminal
- *     drop     priority for hiding the column when it still doesn't fit (higher goes first)
+ *     flex     the column shrinks to fit the terminal; its long cells wrap onto more lines
+ *     drop     priority for moving the column out of the table, onto a detail line under
+ *              each row, when it still doesn't fit (higher goes first)
  *     compact  { at, header, cell } a narrower form, used at priority `at` before hiding anything lower
  *   rows:    string[][]  (SEPARATOR draws a line)
  *   footer:  [left, right][]  full-width lines under the rows
@@ -169,9 +191,9 @@ export function wrapText(s, max) {
  * @property {string} header
  * @property {'left' | 'right' | 'center'} [align]
  * @property {number} [max]      widest the column gets
- * @property {boolean} [flex]    shrinks (truncating its cells) to fit the terminal
+ * @property {boolean} [flex]    shrinks to fit the terminal; long cells wrap
  * @property {number} [min]      narrowest a flex column gets before columns are hidden
- * @property {number} [drop]     priority for hiding the column (higher goes first)
+ * @property {number} [drop]     priority for moving the column to the detail line (higher goes first)
  * @property {{ at: number, header?: string, cell: (v: string) => string }} [compact]  narrower form
  */
 
@@ -211,15 +233,38 @@ export function table({ columns: allColumns, rows: allRows, footer: allFooter = 
       if (col.drop) steps.push({ col, p: col.drop, kind: 'hide' });
     }
     steps.sort((a, b) => b.p - a.p);
+    const applied = [];
     for (const step of steps) {
       if (total() <= term) break;
       if (step.kind === 'compact') step.col.compacted = true;
       else {
-        hidden.push(step.col.header);
+        hidden.push(step.col);
         columns = columns.filter((col) => col !== step.col);
+      }
+      applied.push(step);
+      w = columns.map(natural);
+      shrinkFlex((col) => col.min ?? 8);
+    }
+    // Hiding a wide column can free enough room for narrower ones taken out before it:
+    // put back what fits, most important first.
+    const order = applied.toReversed().sort((a, z) => Number(a.kind === 'compact') - Number(z.kind === 'compact')); // columns before wider headers
+    for (const step of order) {
+      if (step.kind === 'compact' && hidden.length) continue; // spare room goes to information, not longer headers
+      const before = { columns, hidden: [...hidden], compacted: step.col.compacted };
+      if (step.kind === 'compact') step.col.compacted = false;
+      else {
+        hidden.splice(hidden.indexOf(step.col), 1);
+        columns = [...columns, step.col].sort((a, z) => a.i - z.i);
       }
       w = columns.map(natural);
       shrinkFlex((col) => col.min ?? 8);
+      if (total() > term) {
+        ({ columns } = before);
+        hidden.splice(0, hidden.length, ...before.hidden);
+        step.col.compacted = before.compacted;
+        w = columns.map(natural);
+        shrinkFlex((col) => col.min ?? 8);
+      }
     }
     // Last resort: squeeze flex columns further.
     shrinkFlex(() => 3);
@@ -236,21 +281,53 @@ export function table({ columns: allColumns, rows: allRows, footer: allFooter = 
 
   const b = c.gray;
   const line = (l, fill, mid, r) => b(l + w.map((x) => fill.repeat(x + 2)).join(mid) + r);
-  const row = (cells, style = (s) => s) =>
-    b('║') +
-    cells
-      .map((text, i) => {
-        const fit = width(text) > w[i] ? truncate(text, w[i]) : text;
-        return ' ' + pad(style(fit), w[i], columns[i].align) + ' ';
-      })
-      .join(b('│')) +
-    b('║');
+  // A row is as tall as its tallest cell: text wider than its column wraps instead of being cut.
+  const row = (cells, style = (s) => s, { wrap = true } = {}) => {
+    const parts = cells.map((text, i) => {
+      if (width(text) <= w[i]) return [text];
+      return wrap ? wrapText(text, w[i]).map((l) => clip(l, w[i])) : [truncate(text, w[i])];
+    });
+    const height = Math.max(...parts.map((p) => p.length));
+    const lines = [];
+    for (let k = 0; k < height; k++) {
+      lines.push(b('║') + parts.map((p, i) => ' ' + pad(style(p[k] ?? ''), w[i], columns[i].align) + ' ').join(b('│')) + b('║'));
+    }
+    return lines;
+  };
+  // Columns that didn't fit go under the row, labelled, so nothing is lost: "↳ Due 06/12 · Left 1d 12h".
+  const empty = (v) => ['', '—', '·'].includes(strip(v).trim());
+  const detail = (r) => {
+    const items = hidden
+      .toSorted((a, z) => a.i - z.i) // in the table's own column order
+      .filter((col) => !empty(r[col.i] ?? ''))
+      .map((col) => `${c.dim(col.header)} ${r[col.i]}`);
+    if (!items.length) return [];
+    const first = columns.length > 1 ? w[0] + 3 : 0; // under the first column: blank, so ids stay easy to scan
+    const spanW = total() - 4 - first;
+    // Break between items, never inside one (unless a single item is wider than the line).
+    const lines = [];
+    let cur = c.dim('↳');
+    for (const item of items) {
+      const sep = width(cur) > 1 ? c.dim(' · ') : ' ';
+      if (width(cur + sep + item) <= spanW) cur += sep + item;
+      else if (width(cur) > 1) {
+        lines.push(cur);
+        cur = '  ' + item;
+      } else cur += ' ' + item;
+    }
+    lines.push(cur);
+    return lines.flatMap((l) => wrapText(l, spanW)).map(
+      (l) => b('║') + (first ? ' '.repeat(first - 1) + b('│') : '') + ' ' + pad(clip(l, spanW), spanW) + ' ' + b('║'),
+    );
+  };
 
-  const out = [line('╔', '═', '╤', '╗'), row(columns.map(head), c.bold), line('╟', '─', '┼', '╢')];
-  for (const r of allRows) out.push(r === SEPARATOR ? line('╟', '─', '┼', '╢') : row(columns.map((col) => cell(col, r))));
+  const out = [line('╔', '═', '╤', '╗'), ...row(columns.map(head), c.bold, { wrap: false }), line('╟', '─', '┼', '╢')];
+  for (const r of allRows) {
+    if (r === SEPARATOR) out.push(line('╟', '─', '┼', '╢'));
+    else out.push(...row(columns.map((col) => cell(col, r))), ...detail(r));
+  }
 
   const footer = [...allFooter];
-  if (hidden.length) footer.push([c.dim(`Hidden to fit: ${hidden.join(', ')}`), '']);
   if (footer.length) {
     out.push(line('╟', '─', '┴', '╢'));
     const textW = inner() - 2;

@@ -257,7 +257,7 @@ function lockIsStale(lock) {
 }
 
 /** Run fn while holding an exclusive lock on the data file (like git's index.lock). */
-export async function withLock(fn, { timeout = 5000 } = {}) {
+export async function withLock(fn, { timeout = 15_000 } = {}) {
   const lock = lockPath();
   fs.mkdirSync(path.dirname(lock), { recursive: true });
   const deadline = Date.now() + timeout;

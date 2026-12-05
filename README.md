@@ -24,8 +24,8 @@ It has no dependencies and needs Node ≥ 22.
 From a release (pick any version on the [releases page](https://github.com/arthurdaquinosilva/tmr/releases)):
 
 ```sh
-gh release download v1.19.0 -R arthurdaquinosilva/tmr -p '*.tgz' -D /tmp
-npm install -g /tmp/tmr-1.19.0.tgz
+gh release download v1.20.0 -R arthurdaquinosilva/tmr -p '*.tgz' -D /tmp
+npm install -g /tmp/tmr-1.20.0.tgz
 ```
 
 From a clone (handy if you want to hack on it, since `git pull` updates the command):
@@ -143,7 +143,16 @@ Sessions that run past midnight are split between the two days. Weekends only sh
 
 Add `--watch` to see the clocks tick every second. The view reloads your data on each tick, so starting, pausing or finishing a task in another terminal shows up right away. Press Ctrl+C to quit.
 
-Every view fits the window. When it's too narrow, the report hides its least important columns first (Last pause, First start, Description…) and lists them under the table; ID, Task and Duration always stay. Live views redraw as soon as you resize. Piped output keeps every column unless you set `COLUMNS`.
+Every view fits the window and shows everything it shows full-width. Long names and descriptions wrap inside their cell instead of being cut. When the table is too narrow, the least important columns move under their row, labelled; ID, Task and Duration always stay in the table:
+
+```
+║ t3 │ ● │ Traffic Sim  │ 02h 05m 17s │  3h 54m │ —        ║
+║    │ ↳ Description lanes · First start 05/12 10:48       ║
+║ t4 │ ○ │ Roguelike    │ 02h 00m 00s │  4h 00m │ ✔ fits   ║
+║    │ ↳ Due 06/12 23:59 · Left 1d 11h                     ║
+```
+
+Live views redraw as soon as you resize. Piped output keeps every column unless you set `COLUMNS`.
 
 ```sh
 tmr st -w                      # running and paused tasks (-A for all)
