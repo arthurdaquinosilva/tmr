@@ -81,6 +81,28 @@ export const ok = (msg) => console.log(msg);
 export const warn = (msg) => console.error(`${c.yellow('!')} ${msg}`);
 export const fail = (msg) => console.error(`${c.red('✖')} ${msg}`);
 
+/** Rows of the terminal (0 = unknown), asked live like termWidth. LINES overrides. */
+export function termHeight() {
+  const env = Number(process.env.LINES);
+  if (env > 0) return env;
+  if (!process.stdout.isTTY) return 0;
+  const size = [0, 0];
+  // @ts-ignore
+  const handle = process.stdout._handle;
+  if (handle?.getWindowSize && handle.getWindowSize(size) === 0 && size[1] > 0) return size[1];
+  return process.stdout.rows || 0;
+}
+
+/**
+ * Rows a live view has for its tables (0 = no limit). When records and their summary
+ * don't fit in that, a table shows only the summary and the totals: the records are
+ * for reading once, the summary is what you watch.
+ */
+let liveRows = 0;
+export function setLiveRows(n) {
+  liveRows = Math.max(0, n);
+}
+
 /** Columns of the terminal we draw into (0 = unknown: don't fit). COLUMNS overrides, e.g. for pipes. */
 export function termWidth() {
   const env = Number(process.env.COLUMNS);
@@ -350,24 +372,32 @@ function records(columns, allRows, footer, term) {
   if (sum) sum.cols.slice(0, -1).reduce((at, x) => (sumStops.push(at + x.w + 2), at + x.w + 3), 0);
   const sumLine = (l, fill, mid, r) => b(l + sum.cols.map((x) => fill.repeat(x.w + 2)).join(mid) + r);
 
-  const out = [line('╔', '╤', '╗', '═')];
+  const recs = [];
   rows.forEach((r, n) => {
-    if (n) out.push(line('╟', '┼', '╢'));
+    if (n) recs.push(line('╟', '┼', '╢'));
     columns.forEach((col, i) => {
       const value = r[col.i] ?? '';
       const parts = width(value) <= valueW ? [value] : wrapText(value, valueW).map((l) => clip(l, valueW));
       parts.forEach((part, k) => {
         const label = k ? '' : c.dim(labels[i]);
-        out.push(b('║') + ' ' + pad(label, labelW, 'right') + ' ' + b('│') + ' ' + pad(part, valueW) + ' ' + b('║'));
+        recs.push(b('║') + ' ' + pad(label, labelW, 'right') + ' ' + b('│') + ' ' + pad(part, valueW) + ' ' + b('║'));
       });
     });
   });
-  if (sum) {
+  // In a live view too short for records plus summary, the summary is enough.
+  const footerLines = footer.reduce((n, [l, r]) => n + (width(l) + width(r) + 1 <= inner - 2 ? 1 : wrapText(l, inner - 2).length + (width(r) ? 1 : 0)), 0);
+  const sumLines = sum ? 3 + allRows.length : 0;
+  const recordsShown = !(sum && liveRows && recs.length + sumLines + footerLines + 3 > liveRows);
+  const out = recordsShown ? [line('╔', '╤', '╗', '═'), ...recs] : [];
+  if (sum && !recordsShown) out.push(sumLine('╔', '═', '╤', '╗'));
+  else if (sum) {
     // The records' column line ends (┴) where the summary's begin (┬); ┼ where both meet.
     const joint = Array(inner).fill('─');
     joint[labelW + 2] = '┴';
     for (const at of sumStops) joint[at] = joint[at] === '┴' ? '┼' : '┬';
     out.push(b('╟' + joint.join('') + '╢'));
+  }
+  if (sum) {
     const sumRow = (cells, style = (x) => x) =>
       b('║') + sum.cols.map((x, k) => ' ' + pad(style(truncate(cells[k], x.w)), x.w, x.col.align) + ' ').join(b('│')) + b('║');
     out.push(sumRow(sum.cols.map((x) => sum.headOf(x.col)), c.bold));

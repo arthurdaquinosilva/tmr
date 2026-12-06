@@ -3,6 +3,13 @@
 All notable changes to this project are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project uses [Semantic Versioning](https://semver.org/).
 
+## [1.23.1] - 2026-12-06
+
+### Fixed
+
+- A live view (`--watch`) taller than the window filled the terminal's scrollback with a copy of the frame every second: the top of each frame scrolled out of view before the next redraw, and clearing the screen doesn't clear what has already scrolled. Live views now draw on the alternate screen (like `top` or `less`), never print past the bottom of the window, and on Ctrl+C print the last frame once on the normal screen.
+- In a live view too short for records plus their summary, only the summary and the totals are shown, so what you watch fits. A frame still taller than the window keeps its bottom, with `↑ N more lines above` on top.
+
 ## [1.23.0] - 2026-12-06
 
 ### Added

@@ -3,7 +3,7 @@
 import * as T from '../tasks.js';
 import { assignIds, load } from '../store.js';
 import { InputError, addDays, formatDate, formatDuration, formatSpan, formatTime, parseBound, parseDay, parseDue, parseDuration, startOfDay, workTime } from '../time.js';
-import { c, clip, ok, statusIcon, termWidth } from '../ui.js';
+import { c, clip, ok, setLiveRows, statusIcon, termHeight, termWidth } from '../ui.js';
 
 export const dur = (ms) => formatDuration(ms);
 
@@ -412,27 +412,55 @@ export function billing(values, cfg) {
 }
 
 /**
+ * Fit a live frame to the window: lines wider than it are cut (they would wrap and
+ * scroll), and a frame taller than it keeps its bottom (summary, totals) with a note
+ * on top saying how much is above. Returns the lines to draw.
+ */
+export function fitFrame(text, cols, rows) {
+  let lines = text.split('\n');
+  if (cols) lines = lines.map((l) => clip(l, cols));
+  if (rows && lines.length > rows) {
+    const hidden = lines.length - rows + 1;
+    lines = [c.dim(clip(`  ↑ ${hidden} more line${hidden === 1 ? '' : 's'} above · a taller window shows them`, cols || Infinity)), ...lines.slice(hidden)];
+  }
+  return lines;
+}
+
+/**
  * Live view: redraw render(ctx) every second until Ctrl+C, reloading the data
  * each time so changes made from other terminals show up. The first frame is
  * rendered before anything else, so bad input (an unknown task) fails normally.
+ * It draws on the terminal's alternate screen (like top or less), so redraws never
+ * pile up in the scrollback; on quit, the last frame is printed once.
  */
 export async function watch(ctx, render) {
-  let body = render(ctx);
   const out = process.stdout;
-  out.write('\x1b[?25l'); // hide cursor
+  const hint = c.dim('  Watching · Ctrl+C to quit');
+  const fitRows = () => setLiveRows(termHeight() ? termHeight() - 2 : 0); // a blank line and the hint
+  fitRows();
+  let body = render(ctx);
+  out.write('\x1b[?1049h\x1b[?25l'); // alternate screen, hide cursor
   const restore = () => {
-    out.write('\x1b[?25h\n');
+    out.write('\x1b[?25h\x1b[?1049l'); // cursor back, normal screen
+    setLiveRows(0);
+    try {
+      out.write(render(ctx) + '\n'); // the last frame, in full, once
+    } catch {
+      out.write(body + '\n');
+    }
     process.exit(0);
   };
   process.on('SIGINT', restore);
   process.on('SIGTERM', restore);
-  // Lines wider than the window would wrap and scroll the frame, so cut them instead.
   const draw = () => {
-    const frame = `${body}\n\n${c.dim('  Watching · Ctrl+C to quit')}`;
-    out.write('\x1b[H\x1b[2J' + frame.split('\n').map((l) => clip(l, termWidth())).join('\n') + '\n');
+    const lines = fitFrame(`${body}\n\n${hint}`, termWidth(), termHeight());
+    // Home, each line clearing what was left of the last frame, then clear below; no
+    // newline after the last line, so the screen never scrolls.
+    out.write('\x1b[H' + lines.map((l) => l + '\x1b[K').join('\n') + '\x1b[J');
   };
   const refresh = () => {
     ctx.now = Date.now();
+    fitRows();
     try {
       ctx.db = load(); // pick up changes made from other terminals
       body = render(ctx);

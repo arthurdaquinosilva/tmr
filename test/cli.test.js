@@ -268,8 +268,9 @@ function watchFrames(home, args, frames = 2) {
     }, 5000);
     child.stdout.on('data', (d) => {
       out += d;
-      const screens = out.split('\x1b[H\x1b[2J').slice(1);
-      if (screens.length > frames || (screens.length === frames && out.endsWith('quit\n'))) {
+      // Each frame starts at the top (ESC[H) and ends clearing below (ESC[J).
+      const screens = out.split('\x1b[H').slice(1);
+      if (screens.length > frames || (screens.length === frames && out.endsWith('\x1b[J'))) {
         clearTimeout(timer);
         child.kill('SIGTERM');
         resolve(screens.slice(0, frames));
@@ -293,6 +294,25 @@ test('report --watch and log --watch redraw live and pick up changes from other 
   run('pause', 'api');
   const [paused] = await watchFrames(home, ['r', '-W', '-s', 'paused'], 1);
   assert.match(paused, /‖ paused\s+│ api/);
+});
+
+test('live views draw on the alternate screen and print the last frame once on quit', async () => {
+  const { home, run } = setup();
+  run('start', 'api');
+  const child = spawn(process.execPath, [BIN, 'r', '-W'], { env: { ...process.env, TMR_HOME: home, NO_COLOR: '1' } });
+  let out = '';
+  child.stdout.on('data', (d) => (out += d));
+  try {
+    for (let i = 0; i < 50 && !out.includes('\x1b[J'); i++) await new Promise((r) => setTimeout(r, 100));
+  } finally {
+    child.kill('SIGTERM');
+  }
+  await new Promise((r) => (child.exitCode != null ? r(null) : child.on('exit', r)));
+  assert.ok(out.startsWith('\x1b[?1049h'), 'switches to the alternate screen'); // redraws never reach the scrollback
+  const [live, after] = out.split('\x1b[?1049l');
+  assert.match(live, /│ api/);
+  assert.equal(after.match(/│ api/g)?.length, 1); // back on the normal screen: the last frame, once
+  assert.doesNotMatch(after, /Watching/);
 });
 
 test('log --watch on an unknown task fails instead of watching', () => {
@@ -531,16 +551,19 @@ test('changing the threshold shows up in a running live view', async () => {
   const child = spawn(process.execPath, [BIN, 'st', '-w'], { env: { ...process.env, TMR_HOME: home, NO_COLOR: '1' } });
   let out = '';
   child.stdout.on('data', (d) => (out += d));
-  const frames = () => out.split('\x1b[H\x1b[2J').slice(1);
+  const frames = () => out.split('\x1b[H').slice(1);
   const until = async (cond) => {
     for (let i = 0; i < 50 && !cond(); i++) await new Promise((r) => setTimeout(r, 100));
   };
-  await until(() => frames().length >= 1);
-  assert.doesNotMatch(frames()[0], /⚑/);
-  run('config', 'threshold', '1h'); // set while the view is open
-  await until(() => /⚑/.test(frames().at(-1) ?? ''));
-  child.kill('SIGTERM');
-  assert.match(frames().at(-1), /api[^\n]*⚑/);
+  try {
+    await until(() => frames().length >= 1);
+    assert.doesNotMatch(frames()[0], /⚑/);
+    run('config', 'threshold', '1h'); // set while the view is open
+    await until(() => /⚑/.test(frames().at(-1) ?? ''));
+    assert.match(frames().at(-1), /api[^\n]*⚑/);
+  } finally {
+    child.kill('SIGTERM'); // never leave it running, even when an assertion fails
+  }
 });
 
 test('log and exports show when a task first started and was last paused', () => {
