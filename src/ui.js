@@ -226,7 +226,7 @@ export function table({ columns: allColumns, rows: allRows, footer = [] }) {
     for (const col of columns) if (col.compact) col.compacted = true;
     w = columns.map(natural);
   }
-  if (term && total() > term) return records(columns.map((col) => ({ ...col, compacted: false })), rows, footer, term);
+  if (term && total() > term) return records(columns.map((col) => ({ ...col, compacted: false })), allRows, footer, term);
 
   // Make room for the footer if needed (never wider than the terminal).
   const inner = () => total() - 2;
@@ -278,24 +278,77 @@ export function table({ columns: allColumns, rows: allRows, footer = [] }) {
 }
 
 /**
+ * The summary under the records: one line per row with the columns that matter most,
+ * so a long list of records doesn't need scrolling back up. It always has the columns
+ * a table never drops (in their short form: Status as its icon), then adds droppable
+ * ones, most important first (lowest drop), while they fit. Null when it can't fit or
+ * there is only one row.
+ */
+function summaryLayout(columns, rows, term) {
+  if (rows.length < 2) return null;
+  const cellOf = (col, r) => {
+    const v = r[col.i] ?? '';
+    return col.compact ? col.compact.cell(v) : v;
+  };
+  const headOf = (col) => (col.compact ? col.compact.header ?? col.header : col.header);
+  const natural = (col) => {
+    const n = Math.max(width(headOf(col)), ...rows.map((r) => width(cellOf(col, r))));
+    return col.max ? Math.min(n, col.max) : n;
+  };
+  const totalOf = (cols) => cols.reduce((a, col) => a + col.w, 0) + 3 * cols.length + 1;
+  let cols = columns.filter((col) => !col.drop).map((col) => ({ col, w: natural(col) }));
+  if (!cols.length) return null;
+  // Too wide even so: the flex columns (the task name) are cut, down to 6.
+  for (const x of cols) {
+    if (totalOf(cols) <= term) break;
+    if (x.col.flex) x.w = Math.max(6, x.w - (totalOf(cols) - term));
+  }
+  if (totalOf(cols) > term) return null;
+  for (const col of columns.filter((x) => x.drop).sort((a, z) => a.drop - z.drop)) {
+    const more = [...cols, { col, w: natural(col) }].sort((a, z) => a.col.i - z.col.i);
+    if (totalOf(more) <= term) cols = more;
+  }
+  return { cols, cellOf, headOf, total: () => totalOf(cols) };
+}
+
+/**
  * Records, for when the table is too wide: one block per row with a "Field │ value"
- * line per column (like MySQL's vertical output), in the same box as the table.
+ * line per column (like MySQL's vertical output), in the same box as the table,
+ * then a short summary table (one line per row) right above the totals.
  *   ╔═════════════╤═══════════════════════╗
  *   ║          ID │ t27                   ║
  *   ║      Status │ ● running             ║
  *   ║ Description │ T-30938 #35 roguelike ║
  *   ╟─────────────┼───────────────────────╢
  *   ║          ID │ t28                   ║
+ *   ...
+ *   ╟──────┬───┬──┴────────────┬──────────╢
+ *   ║   ID │   │ Task          │ Duration ║
  */
-function records(columns, rows, footer, term) {
+function records(columns, allRows, footer, term) {
   const b = c.gray;
+  const rows = allRows.filter((r) => r !== SEPARATOR);
   const labels = columns.map((col) => col.header || ' ');
   const labelW = Math.max(...labels.map(width));
   const longest = Math.max(...rows.flatMap((r) => columns.map((col) => width(r[col.i] ?? ''))));
   const footerW = Math.max(0, ...footer.map(([l, r]) => width(l) + width(r) + 2)) - labelW - 3;
-  const valueW = Math.max(8, Math.min(term - labelW - 7, Math.max(longest, footerW)));
+  let valueW = Math.max(8, Math.min(term - labelW - 7, Math.max(longest, footerW)));
+  const sum = summaryLayout(columns, rows, term);
+  if (sum) {
+    // One box for both: the narrower part grows to the wider one's width.
+    const gap = sum.total() - (labelW + valueW + 7);
+    if (gap > 0) valueW += gap;
+    else if (gap < 0) {
+      const x = sum.cols.find((y) => y.col.flex) ?? sum.cols.at(-1);
+      x.w -= gap;
+    }
+  }
   const inner = labelW + valueW + 5;
   const line = (l, mid, r, fill = '─') => b(l + fill.repeat(labelW + 2) + mid + fill.repeat(valueW + 2) + r);
+  // Where the summary's column lines are, inside the box.
+  const sumStops = [];
+  if (sum) sum.cols.slice(0, -1).reduce((at, x) => (sumStops.push(at + x.w + 2), at + x.w + 3), 0);
+  const sumLine = (l, fill, mid, r) => b(l + sum.cols.map((x) => fill.repeat(x.w + 2)).join(mid) + r);
 
   const out = [line('╔', '╤', '╗', '═')];
   rows.forEach((r, n) => {
@@ -309,8 +362,23 @@ function records(columns, rows, footer, term) {
       });
     });
   });
+  if (sum) {
+    // The records' column line ends (┴) where the summary's begin (┬); ┼ where both meet.
+    const joint = Array(inner).fill('─');
+    joint[labelW + 2] = '┴';
+    for (const at of sumStops) joint[at] = joint[at] === '┴' ? '┼' : '┬';
+    out.push(b('╟' + joint.join('') + '╢'));
+    const sumRow = (cells, style = (x) => x) =>
+      b('║') + sum.cols.map((x, k) => ' ' + pad(style(truncate(cells[k], x.w)), x.w, x.col.align) + ' ').join(b('│')) + b('║');
+    out.push(sumRow(sum.cols.map((x) => sum.headOf(x.col)), c.bold));
+    out.push(sumLine('╟', '─', '┼', '╢'));
+    for (const r of allRows) {
+      if (r === SEPARATOR) out.push(sumLine('╟', '─', '┼', '╢'));
+      else out.push(sumRow(sum.cols.map((x) => sum.cellOf(x.col, r))));
+    }
+  }
   if (footer.length) {
-    out.push(line('╟', '┴', '╢'));
+    out.push(sum ? sumLine('╟', '─', '┴', '╢') : line('╟', '┴', '╢'));
     const textW = inner - 2;
     const boxed = (x) => b('║') + ' ' + pad(x, textW) + ' ' + b('║');
     for (const [l, r] of footer) {
@@ -323,7 +391,7 @@ function records(columns, rows, footer, term) {
     }
     out.push(b('╚' + '═'.repeat(inner) + '╝'));
   } else {
-    out.push(line('╚', '╧', '╝', '═'));
+    out.push(sum ? sumLine('╚', '═', '╧', '╝') : line('╚', '╧', '╝', '═'));
   }
   return out.join('\n');
 }

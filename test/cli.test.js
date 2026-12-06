@@ -878,6 +878,12 @@ test('narrow terminals: nothing wraps, nothing is lost', () => {
   assert.match(narrow, /║ +Forecast │ ✔ fits +║/);
   assert.match(narrow, /╟─+┼─+╢/); // a ruled line between tasks
   assert.match(narrow, /║ 3 tasks · ● 2 running · ○ 1 idle +Total/); // totals inside the box
+  // A summary (one line per task) right above the totals, so a long list needs no scrolling back.
+  const at = narrow.search(/║ +ID │ +│ Task +│/);
+  assert.ok(at > narrow.lastIndexOf('Forecast │') && at < narrow.indexOf('║ 3 tasks'), 'summary sits between the records and the totals');
+  const summary = narrow.slice(at).split('\n');
+  assert.equal(summary.filter((l) => /^║ +t\d │ [●○] │ \S/.test(l)).length, 3); // one line per task
+  assert.ok(summary.some((l) => /^║ +t\d │ ● │ Traffic Sim +│/.test(l)));
   const boxLines = narrow.split('\n').filter((l) => /^[║╔╟╚]/.test(l));
   assert.ok(boxLines.length > 10);
   assert.equal(new Set(boxLines.map((l) => [...l].length)).size, 1, 'every box line is the same width');

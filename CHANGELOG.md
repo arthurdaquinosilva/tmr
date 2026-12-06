@@ -3,6 +3,16 @@
 All notable changes to this project are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project uses [Semantic Versioning](https://semver.org/).
 
+## [1.23.0] - 2026-12-06
+
+### Added
+
+- When a table switches to records on a narrow window, a summary follows them, right above the totals: one line per row with the columns that matter most (for the report: ID, status icon, task, duration, then Forecast, Missing, Left… while they fit). With many tasks, everything is visible at the bottom without scrolling back up. The timesheet and `tmr log` get one too; a summary that can't fit the window (or a single row) is left out.
+
+### Changed
+
+- The `Forecast works N tasks at once` note only shows when two or more deadlines are still ahead, the only case where it changes anything.
+
 ## [1.22.0] - 2026-12-05
 
 ### Added

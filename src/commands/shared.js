@@ -356,8 +356,11 @@ export function planNotes(forecasts, cfg) {
   const n = all[0]?.lanes ?? 1;
   // Say how the forecast schedules work when it matters: several lanes, or tasks queued behind others.
   const queued = all.some((f) => f.state === 'at-risk' && f.before > 0);
-  let assumption = '';
-  if (n > 1) assumption = `Forecast works ${n} tasks at once${cfg.parallel === 'auto' ? ' (the timers running now)' : ''}`;
+  let assumption;
+  // Lanes only change anything when two or more deadlines are still ahead.
+  const ahead = all.filter((f) => ['on-track', 'at-risk', 'open'].includes(f.state)).length;
+  if (ahead < 2) assumption = '';
+  else if (n > 1) assumption = `Forecast works ${n} tasks at once${cfg.parallel === 'auto' ? ' (the timers running now)' : ''}`;
   else if (queued) assumption = `Forecast works one task at a time${cfg.parallel === 'auto' ? '' : ' (parallel 1)'} · several at once? tmr config parallel 2`;
   return [behind && c.red(behind), assumption && c.dim(assumption), cfg.workHours && c.dim(`Left counts ${cfg.workHours} each day`)].filter(Boolean);
 }

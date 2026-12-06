@@ -24,8 +24,8 @@ It has no dependencies and needs Node ≥ 22.
 From a release (pick any version on the [releases page](https://github.com/arthurdaquinosilva/tmr/releases)):
 
 ```sh
-gh release download v1.22.0 -R arthurdaquinosilva/tmr -p '*.tgz' -D /tmp
-npm install -g /tmp/tmr-1.22.0.tgz
+gh release download v1.23.0 -R arthurdaquinosilva/tmr -p '*.tgz' -D /tmp
+npm install -g /tmp/tmr-1.23.0.tgz
 ```
 
 From a clone (handy if you want to hack on it, since `git pull` updates the command):
@@ -156,6 +156,19 @@ Every view fits the window and shows everything. When a table is too wide for th
 ║     Missing │ 4h 23m                        ║
 ╟─────────────┼───────────────────────────────╢
 ║          ID │ t28                           ║
+```
+
+Under the records, right above the totals, a summary shows one line per task with the most important columns (ID, status, task, duration, then Forecast, Missing… as they fit), so with many tasks you don't have to scroll back up:
+
+```
+╟────┬───┬────┴───────────────┬─────────────┬─────────┬──────────╢
+║ ID │   │ Task               │    Duration │ Missing │ Forecast ║
+╟────┼───┼────────────────────┼─────────────┼─────────┼──────────╢
+║ t1 │ ● │ Roguelike          │ 01h 30m 01s │  4h 29m │ ✔ fits   ║
+║ t3 │ ● │ Terrain World      │ 01h 10m 00s │  4h 49m │ —        ║
+║ t2 │ ‖ │ Traffic Sim        │ 01h 20m 00s │  4h 39m │ —        ║
+╟────┴───┴────────────────────┴─────────────┴─────────┴──────────╢
+║ 3 tasks · ● 2 running · ‖ 1 paused           Total 04h 00m 01s ║
 ```
 
 Live views redraw as soon as you resize. Piped output keeps every column unless you set `COLUMNS`.
