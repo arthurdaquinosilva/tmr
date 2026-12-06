@@ -3,7 +3,7 @@
 import * as T from '../tasks.js';
 import { assignIds, load } from '../store.js';
 import { InputError, addDays, formatDate, formatDuration, formatSpan, formatTime, parseBound, parseDay, parseDue, parseDuration, startOfDay, workTime } from '../time.js';
-import { c, clip, ok, setLiveRows, statusIcon, termHeight, termWidth } from '../ui.js';
+import { c, clip, ok, statusIcon, termHeight, termWidth } from '../ui.js';
 
 export const dur = (ms) => formatDuration(ms);
 
@@ -412,37 +412,89 @@ export function billing(values, cfg) {
 }
 
 /**
- * Fit a live frame to the window: lines wider than it are cut (they would wrap and
- * scroll), and a frame taller than it keeps its bottom (summary, totals) with a note
- * on top saying how much is above. Returns the lines to draw.
+ * The part of a live view's text that fits the window, starting at line `top`
+ * (null: follow the bottom). Lines wider than the window are cut, since they would
+ * wrap. Returns the lines, the top actually used, and the largest top possible.
  */
-export function fitFrame(text, cols, rows) {
+export function viewport(text, { cols = 0, rows = 0, top = null } = {}) {
   let lines = text.split('\n');
   if (cols) lines = lines.map((l) => clip(l, cols));
-  if (rows && lines.length > rows) {
-    const hidden = lines.length - rows + 1;
-    lines = [c.dim(clip(`  ↑ ${hidden} more line${hidden === 1 ? '' : 's'} above · a taller window shows them`, cols || Infinity)), ...lines.slice(hidden)];
-  }
-  return lines;
+  if (!rows || lines.length <= rows) return { lines, top: 0, max: 0, total: lines.length };
+  const max = lines.length - rows;
+  const at = top == null ? max : Math.max(0, Math.min(top, max));
+  return { lines: lines.slice(at, at + rows), top: at, max, total: lines.length };
 }
 
 /**
- * Live view: redraw render(ctx) every second until Ctrl+C, reloading the data
+ * What a key (or mouse wheel) does to the scroll position of a live view.
+ * Returns { top } (null = follow the bottom again), { quit: true }, or null to ignore.
+ */
+export function scrollKey(input, { top, max, page }) {
+  const at = top ?? max;
+  const to = (n) => ({ top: n >= max ? null : Math.max(0, n) });
+  const wheel = /\x1b\[<(\d+);\d+;\d+[Mm]/.exec(input);
+  if (wheel) return wheel[1] === '64' ? to(at - 3) : wheel[1] === '65' ? to(at + 3) : null;
+  switch (input) {
+    case 'q':
+    case 'Q':
+    case '\x03': // Ctrl+C: the terminal sends it as a key in raw mode
+      return { quit: true };
+    case '\x1b[A':
+    case '\x1bOA':
+    case 'k':
+      return to(at - 1);
+    case '\x1b[B':
+    case '\x1bOB':
+    case 'j':
+      return to(at + 1);
+    case '\x1b[5~':
+    case 'b':
+      return to(at - page);
+    case '\x1b[6~':
+    case ' ':
+      return to(at + page);
+    case '\x1b[H':
+    case '\x1b[1~':
+    case '\x1bOH':
+    case 'g':
+      return to(0);
+    case '\x1b[F':
+    case '\x1b[4~':
+    case '\x1bOF':
+    case 'G':
+      return { top: null };
+    default:
+      return null;
+  }
+}
+
+/**
+ * Live view: redraw render(ctx) every second until Ctrl+C or q, reloading the data
  * each time so changes made from other terminals show up. The first frame is
  * rendered before anything else, so bad input (an unknown task) fails normally.
  * It draws on the terminal's alternate screen (like top or less), so redraws never
- * pile up in the scrollback; on quit, the last frame is printed once.
+ * pile up in the scrollback. A view taller than the window scrolls (keys and mouse
+ * wheel), following the bottom (summary, totals) until you scroll up. On quit, the
+ * last frame is printed once.
  */
 export async function watch(ctx, render) {
   const out = process.stdout;
-  const hint = c.dim('  Watching · Ctrl+C to quit');
-  const fitRows = () => setLiveRows(termHeight() ? termHeight() - 2 : 0); // a blank line and the hint
-  fitRows();
+  const input = process.stdin;
   let body = render(ctx);
+  let top = null; // null: follow the bottom
+  let shown = { top: 0, max: 0, total: 0 };
+  const keys = Boolean(input.isTTY && input.setRawMode);
   out.write('\x1b[?1049h\x1b[?25l'); // alternate screen, hide cursor
+  if (keys) out.write('\x1b[?1000h\x1b[?1006h'); // mouse wheel reports (SGR)
+  let quitting = false;
   const restore = () => {
+    if (quitting) return;
+    quitting = true;
+    if (keys) {
+      out.write('\x1b[?1006l\x1b[?1000l');
+      input.setRawMode(false);
+    }
     out.write('\x1b[?25h\x1b[?1049l'); // cursor back, normal screen
-    setLiveRows(0);
     try {
       out.write(render(ctx) + '\n'); // the last frame, in full, once
     } catch {
@@ -452,15 +504,24 @@ export async function watch(ctx, render) {
   };
   process.on('SIGINT', restore);
   process.on('SIGTERM', restore);
+
   const draw = () => {
-    const lines = fitFrame(`${body}\n\n${hint}`, termWidth(), termHeight());
+    const cols = termWidth();
+    const rows = termHeight();
+    const view = viewport(body + '\n', { cols, rows: rows ? rows - 1 : 0, top });
+    shown = view;
+    let hint = 'Watching · Ctrl+C to quit';
+    if (view.max) {
+      const where = `${view.top + 1}–${view.top + view.lines.length} of ${view.total}`;
+      hint = `Watching · ${where} · ${top == null ? '↑↓ or wheel to scroll' : '↑↓ scroll · End follow'} · q quit`;
+    }
+    const lines = [...view.lines, c.dim(clip(`  ${hint}`, cols || Infinity))];
     // Home, each line clearing what was left of the last frame, then clear below; no
     // newline after the last line, so the screen never scrolls.
     out.write('\x1b[H' + lines.map((l) => l + '\x1b[K').join('\n') + '\x1b[J');
   };
   const refresh = () => {
     ctx.now = Date.now();
-    fitRows();
     try {
       ctx.db = load(); // pick up changes made from other terminals
       body = render(ctx);
@@ -468,6 +529,22 @@ export async function watch(ctx, render) {
       body = c.red(`  ${err.message}`);
     }
   };
+  if (keys) {
+    input.setRawMode(true);
+    input.setEncoding('utf8');
+    input.on('data', (data) => {
+      // One chunk can hold several keys or wheel events: handle each.
+      for (const key of String(data).match(/\x1b\[<\d+;\d+;\d+[Mm]|\x1b\[\d*~|\x1b[[O][A-Za-z]|\x1b|[^\x1b]/g) ?? []) {
+        const page = Math.max(1, (termHeight() || 2) - 2);
+        const r = scrollKey(key, { top: top ?? shown.max, max: shown.max, page });
+        if (!r) continue;
+        if (r.quit) return restore();
+        top = r.top;
+        shown = viewport(body + '\n', { cols: termWidth(), rows: termHeight() ? termHeight() - 1 : 0, top });
+      }
+      draw();
+    });
+  }
   // Redraw right away when the window is resized, not on the next tick.
   out.on('resize', () => {
     refresh();

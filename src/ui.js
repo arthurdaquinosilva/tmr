@@ -93,16 +93,6 @@ export function termHeight() {
   return process.stdout.rows || 0;
 }
 
-/**
- * Rows a live view has for its tables (0 = no limit). When records and their summary
- * don't fit in that, a table shows only the summary and the totals: the records are
- * for reading once, the summary is what you watch.
- */
-let liveRows = 0;
-export function setLiveRows(n) {
-  liveRows = Math.max(0, n);
-}
-
 /** Columns of the terminal we draw into (0 = unknown: don't fit). COLUMNS overrides, e.g. for pipes. */
 export function termWidth() {
   const env = Number(process.env.COLUMNS);
@@ -384,13 +374,8 @@ function records(columns, allRows, footer, term) {
       });
     });
   });
-  // In a live view too short for records plus summary, the summary is enough.
-  const footerLines = footer.reduce((n, [l, r]) => n + (width(l) + width(r) + 1 <= inner - 2 ? 1 : wrapText(l, inner - 2).length + (width(r) ? 1 : 0)), 0);
-  const sumLines = sum ? 3 + allRows.length : 0;
-  const recordsShown = !(sum && liveRows && recs.length + sumLines + footerLines + 3 > liveRows);
-  const out = recordsShown ? [line('╔', '╤', '╗', '═'), ...recs] : [];
-  if (sum && !recordsShown) out.push(sumLine('╔', '═', '╤', '╗'));
-  else if (sum) {
+  const out = [line('╔', '╤', '╗', '═'), ...recs];
+  if (sum) {
     // The records' column line ends (┴) where the summary's begin (┬); ┼ where both meet.
     const joint = Array(inner).fill('─');
     joint[labelW + 2] = '┴';

@@ -3,6 +3,17 @@
 All notable changes to this project are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project uses [Semantic Versioning](https://semver.org/).
 
+## [1.24.0] - 2026-12-06
+
+### Added
+
+- Live views scroll. A view taller than the window shows everything (the full records on a narrow window, not only the summary) and starts at the bottom, following it as it updates. Scroll with ↑↓ or j/k, PgUp/PgDn or space/b, the mouse wheel (tmux too), Home or g; End or G follows the bottom again. The hint line shows where you are (`46–60 of 74`). q quits, like Ctrl+C. Redraws still never reach the scrollback.
+
+### Changed
+
+- A short live view no longer drops the records to show only the summary: scrolling replaces that.
+- While a live view is open it receives the mouse wheel; to select text, hold Shift (Option in iTerm2).
+
 ## [1.23.2] - 2026-12-06
 
 ### Fixed
