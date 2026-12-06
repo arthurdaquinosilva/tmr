@@ -311,8 +311,11 @@ test('live views draw on the alternate screen and print the last frame once on q
   assert.ok(out.startsWith('\x1b[?1049h'), 'switches to the alternate screen'); // redraws never reach the scrollback
   const [live, after] = out.split('\x1b[?1049l');
   assert.match(live, /│ api/);
-  assert.equal(after.match(/│ api/g)?.length, 1); // back on the normal screen: the last frame, once
-  assert.doesNotMatch(after, /Watching/);
+  // On Windows, kill() ends the process without running its signal handler (a real Ctrl+C does run it).
+  if (process.platform !== 'win32') {
+    assert.equal(after.match(/│ api/g)?.length, 1); // back on the normal screen: the last frame, once
+    assert.doesNotMatch(after, /Watching/);
+  }
 });
 
 test('log --watch on an unknown task fails instead of watching', () => {

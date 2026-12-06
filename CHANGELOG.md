@@ -3,6 +3,12 @@
 All notable changes to this project are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project uses [Semantic Versioning](https://semver.org/).
 
+## [1.23.2] - 2026-12-06
+
+### Fixed
+
+- The test for quitting a live view no longer fails on Windows, where the test's kill() can't run the quit handler; nothing changes in tmr itself.
+
 ## [1.23.1] - 2026-12-06
 
 ### Fixed
