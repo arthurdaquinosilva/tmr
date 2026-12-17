@@ -169,7 +169,7 @@ Sessions that run past midnight are split between the two days. Weekends only sh
 
 ### Narrow windows
 
-Nothing printed is ever cut. When a table is too wide for the window, each task becomes a block with a `Field  value` line per column, and a summary follows with one line per task and the columns that matter most. Output to a pipe keeps every column unless you set `COLUMNS`. (`tmr ui` drops the least useful columns instead; `enter` shows everything about a task.)
+Reports never leave anything out. When a table is too wide for the window, each task becomes a block with a `Field  value` line per column, and a summary follows with one line per task and the columns that matter most. Output to a pipe keeps every column unless you set `COLUMNS`. `tmr status` and `tmr ui` are for a quick look, so they drop the least useful columns first instead.
 
 ## Targets and deadlines
 

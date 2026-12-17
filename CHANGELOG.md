@@ -3,6 +3,12 @@
 All notable changes to this project are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project uses [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Changed
+
+- `tmr status` is a line per task again, with the missing hours, deadline, time left, forecast, tags and description in columns of their own instead of squeezed under each task. Columns nobody uses are left out, and a narrow window drops the least important ones first; `tmr due` and `tmr report` still show everything.
+
 ## [2.0.0] - 2026-12-17
 
 tmr 2.0 is a rewrite in Go on [tuikit](https://github.com/arthurdaquinosilva/tuikit), the interface tmr now shares with pulse, grove and harbor. Commands, options, JSON, CSV and Markdown are the same, and so are the data file, the settings and the undo history: 1.24 and 2.0 can even use them side by side.

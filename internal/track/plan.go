@@ -173,6 +173,15 @@ func Left(f *model.Forecast, plain bool) string {
 	return when.Span(f.Available)
 }
 
+// ShortVerdict is Verdict without the reason a task won't fit, which tmr due
+// gives.
+func ShortVerdict(f *model.Forecast) string {
+	if f.State == model.AtRisk {
+		return out.Bad("⚑ won't fit")
+	}
+	return Verdict(f, false)
+}
+
 // Summary is one line with the numbers behind a verdict:
 // "9h 00m missing · 20h 00m left · ✔ fits".
 func Summary(f *model.Forecast) string {

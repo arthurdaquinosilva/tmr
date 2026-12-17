@@ -573,6 +573,27 @@ func TestNarrowTerminalsLoseNothing(t *testing.T) {
 	}
 }
 
+// The status is a line per task at any usual width: a second line under each
+// would not line up with the column titles.
+func TestStatusIsALinePerTask(t *testing.T) {
+	b := setup(t)
+	b.ok("config", "threshold", "6h")
+	for _, n := range []string{"CB rich", "CB markdown-it"} {
+		b.ok("start", n, "a long description of it", "+cb", "--at", "2h", "--due", "2026-11-25 16:00")
+	}
+	b.ok("pause")
+	for cols, want := range map[int]string{
+		200: `Session\s+Total\s+Missing\s+Due\s+Left\s+Forecast\s+Tags\s+Description`,
+		84:  `Session\s+Total\s+Missing\s+Forecast\s+Tags`,
+		60:  `Session\s+Total`,
+	} {
+		b.cols = cols
+		o := b.ok()
+		b.match(o, want)
+		b.match(o, `CB rich .*\n.*CB markdown-it .*\n│ +│\n`)
+	}
+}
+
 func TestHelpFitsAScreen(t *testing.T) {
 	b := setup(t)
 	b.cols = 80
