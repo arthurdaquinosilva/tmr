@@ -4,7 +4,7 @@
 
 ## Checklist
 
-- [ ] `npm run verify` passes (lint, type check, tests)
+- [ ] `make check` and `make lint` pass
 - [ ] Tests cover the change, and don't depend on the current date or time
 - [ ] `CHANGELOG.md` updated; README too if what users see changed
 - [ ] JSON fields and CSV columns are only added at the end, never renamed

@@ -1,13 +1,13 @@
 version: 2
 updates:
+  - package-ecosystem: gomod
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      charmbracelet:
+        patterns: ["github.com/charmbracelet/*"]
   - package-ecosystem: github-actions
     directory: /
     schedule:
-      interval: monthly
-  - package-ecosystem: npm
-    directory: /
-    schedule:
-      interval: monthly
-    groups:
-      dev-tools:
-        dependency-type: development
+      interval: weekly

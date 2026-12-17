@@ -1,0 +1,609 @@
+.TH TMR 1 2026-12-17 "tmr" "User Commands"
+.\" Written by make man, from internal/cli. Edit man_test.go or commands.go instead.
+.SH NAME
+tmr \- a time tracker for the terminal
+.SH SYNOPSIS
+.B tmr
+.RI [ command ]
+.RI [ options ]
+.SH DESCRIPTION
+.B tmr
+tracks the time you spend on tasks: which are running, paused, idle and
+finished, how long each has taken, and whether it will make its deadline.
+With no command it shows what is running and paused.
+.PP
+.B tmr ui
+opens a full\-screen app with the same things, live, where a key starts,
+pauses or edits the selected task. Press
+.B ?
+in it for every key.
+.PP
+A task is named by its name, in any case (quote spaces), or by its id, such as
+.BR t3 .
+A word starting with + is a tag.
+.PP
+A timer is two dates: nothing runs in the background, so it keeps counting
+when the terminal is closed or the computer sleeps.
+.SH COMMANDS
+.SS Tracking
+.TP
+.B tmr start <task> [description...] [+tag...]
+Start a task (resumes it if it already exists; \-A = every paused and idle task).
+Also: s.
+.RS
+.TP
+.B \-a, \-\-at <time>
+When it happened: 10:30, 15m (= 15 min ago), \(dq2026\-11\-21 10:30\(dq
+.TP
+.B \-x, \-\-exclusive
+Pause every other running task first
+.TP
+.B \-A, \-\-all
+Start every paused and idle task (finished ones stay finished)
+.TP
+.B \-\-due <when>
+Deadline: 18:00, tomorrow, \(dqfri 18:00\(dq, \(dq05/12 18:00\(dq, 3d (from now)
+.TP
+.B \-\-target <dur>
+Hours this task should get, if not the threshold, e.g. 12h
+.TP
+.B \-\-estimate <dur>
+Same as \-\-target (older name)
+.RE
+.TP
+.B tmr new <task> [description...] [+tag...]
+Create a task without starting it (it stays idle).
+Also: create, n.
+.RS
+.TP
+.B \-\-due <when>
+Deadline: 18:00, tomorrow, \(dqfri 18:00\(dq, \(dq05/12 18:00\(dq, 3d (from now)
+.TP
+.B \-\-target <dur>
+Hours this task should get, if not the threshold, e.g. 12h
+.TP
+.B \-\-estimate <dur>
+Same as \-\-target (older name)
+.RE
+.TP
+.B tmr switch <task> [description...]
+Pause whatever is running and start/resume this task.
+Also: sw.
+.RS
+.TP
+.B \-a, \-\-at <time>
+When it happened: 10:30, 15m (= 15 min ago), \(dq2026\-11\-21 10:30\(dq
+.RE
+.TP
+.B tmr pause [task]
+Pause a task (no task = pause everything running).
+Also: p.
+.RS
+.TP
+.B \-a, \-\-at <time>
+When it happened: 10:30, 15m (= 15 min ago), \(dq2026\-11\-21 10:30\(dq
+.RE
+.TP
+.B tmr resume [task]
+Resume a paused task (no task = the last one paused, \-A = all paused together).
+Also: unpause, up.
+.RS
+.TP
+.B \-a, \-\-at <time>
+When it happened: 10:30, 15m (= 15 min ago), \(dq2026\-11\-21 10:30\(dq
+.TP
+.B \-A, \-\-all
+Resume every task paused together last time (e.g. by tmr pause)
+.RE
+.TP
+.B tmr finish [task] [description...]
+Mark a task as finished (no task = the one running).
+Also: f, stop.
+.RS
+.TP
+.B \-a, \-\-at <time>
+When it happened: 10:30, 15m (= 15 min ago), \(dq2026\-11\-21 10:30\(dq
+.RE
+.TP
+.B tmr cancel [task]
+Throw away the running session (started by mistake).
+Also: discard.
+.TP
+.B tmr status 
+What is running and paused right now (default command, \-w = live).
+Also: st.
+.RS
+.TP
+.B \-w, \-\-watch
+Live view: opens tmr ui on Now
+.TP
+.B \-A, \-\-all
+Include idle and finished tasks
+.TP
+.B \-\-short
+One line for shell prompts / tmux (empty when idle)
+.TP
+.B \-\-json
+Machine\-readable output
+.RE
+.TP
+.B tmr ui 
+The full\-screen app: live clocks, reports and deadlines; start, pause and edit.
+Also: dash, app.
+.RS
+.TP
+.B \-\-tab <view>
+Open on now, report, sheet, deadlines or learn
+.TP
+.B \-\-theme <name>
+Colour theme: dark, light, colorblind or mono (default: the theme setting)
+.TP
+.B \-\-cards <style>
+Cards: bordered or filled (default: the cards setting)
+.TP
+.B \-\-demo
+Show made\-up tasks instead of yours (nothing is saved)
+.RE
+.SS Reports
+.TP
+.B tmr report [filter]
+Table of tasks with status, dates and durations (\-W = live).
+Also: r, list, ls.
+.RS
+.TP
+.B \-s, \-\-status <list>
+Only these statuses: running,paused,idle,finished
+.TP
+.B \-t, \-\-today
+Only time tracked today
+.TP
+.B \-w, \-\-week
+Only time tracked this week
+.TP
+.B \-m, \-\-month
+Only time tracked this month
+.TP
+.B \-l, \-\-last <dur>
+Only the last <dur>, up to now: 1h, 30m, 2d
+.TP
+.B \-\-since <when>
+From: today, yesterday, week, month, 7d, 21/11, 2026\-11\-01, 10:30, \(dq2026\-11\-21 10:30\(dq, 2h (ago)
+.TP
+.B \-\-until <when>
+Up to: a date (includes that whole day) or a time like \-\-since
+.TP
+.B \-\-sort <by>
+status (default), recent, name, time
+.TP
+.B \-\-rate <n>
+Hourly rate, adds an Amount column
+.TP
+.B \-\-round <dur>
+Round each task up, e.g. 15m
+.TP
+.B \-\-by <what>
+task (default) or tag: one row per tag
+.TP
+.B \-\-json
+Machine\-readable output (same as export \-f json)
+.TP
+.B \-W, \-\-watch
+Live view: opens tmr ui on Report, with these filters (\-w is \-\-week)
+.RE
+.TP
+.B tmr sheet [filter]
+Timesheet: hours per task and day, this week unless a range is given.
+Also: ts, timesheet.
+.RS
+.TP
+.B \-s, \-\-status <list>
+Only these statuses: running,paused,idle,finished
+.TP
+.B \-t, \-\-today
+Only time tracked today
+.TP
+.B \-w, \-\-week
+Only time tracked this week
+.TP
+.B \-m, \-\-month
+Only time tracked this month
+.TP
+.B \-l, \-\-last <dur>
+Only the last <dur>, up to now: 1h, 30m, 2d
+.TP
+.B \-\-since <when>
+From: today, yesterday, week, month, 7d, 21/11, 2026\-11\-01, 10:30, \(dq2026\-11\-21 10:30\(dq, 2h (ago)
+.TP
+.B \-\-until <when>
+Up to: a date (includes that whole day) or a time like \-\-since
+.TP
+.B \-\-sort <by>
+status (default), recent, name, time
+.TP
+.B \-\-by <what>
+task (default) or tag: one row per tag
+.TP
+.B \-\-rate <n>
+Hourly rate, adds an Amount column
+.TP
+.B \-f, \-\-format <fmt>
+Print as json, csv (hours as decimals) or md
+.TP
+.B \-\-json
+Same as \-\-format json
+.TP
+.B \-o, \-\-output <file>
+With \-\-format: write to a file
+.TP
+.B \-W, \-\-watch
+Live view: opens tmr ui on Timesheet (\-w is \-\-week)
+.RE
+.TP
+.B tmr log <task>
+Every session and adjustment of a task (\-w = live).
+Also: l.
+.RS
+.TP
+.B \-w, \-\-watch
+Live view: opens tmr ui on this task
+.TP
+.B \-\-json
+Machine\-readable output
+.RE
+.TP
+.B tmr export [filter]
+Export tasks as json, csv or md.
+Also: e.
+.RS
+.TP
+.B \-f, \-\-format <fmt>
+json (default), csv, md
+.TP
+.B \-o, \-\-output <file>
+Write to a file instead of stdout
+.TP
+.B \-s, \-\-status <list>
+Only these statuses: running,paused,idle,finished
+.TP
+.B \-t, \-\-today
+Only time tracked today
+.TP
+.B \-w, \-\-week
+Only time tracked this week
+.TP
+.B \-m, \-\-month
+Only time tracked this month
+.TP
+.B \-l, \-\-last <dur>
+Only the last <dur>, up to now: 1h, 30m, 2d
+.TP
+.B \-\-since <when>
+From: today, yesterday, week, month, 7d, 21/11, 2026\-11\-01, 10:30, \(dq2026\-11\-21 10:30\(dq, 2h (ago)
+.TP
+.B \-\-until <when>
+Up to: a date (includes that whole day) or a time like \-\-since
+.TP
+.B \-\-sort <by>
+status (default), recent, name, time
+.TP
+.B \-\-rate <n>
+Hourly rate, adds an amount (Amount column in md/csv)
+.TP
+.B \-\-round <dur>
+Round each task up, e.g. 15m
+.RE
+.SS Planning
+.TP
+.B tmr due [task] [when...]
+Show or set a deadline (no task = list them, \-A = every unfinished task).
+Also: deadline.
+.RS
+.TP
+.B \-\-clear
+Remove the deadline
+.TP
+.B \-A, \-\-all
+Every unfinished task (then give only <when>)
+.TP
+.B \-s, \-\-status <list>
+With \-\-all: only these statuses, e.g. running or idle
+.TP
+.B \-\-json
+With no task: the list as JSON
+.RE
+.TP
+.B tmr target [task] [time]
+Give a task its own target instead of the threshold, e.g. 12h (\-A = all).
+Also: estimate, est.
+.RS
+.TP
+.B \-\-clear
+Go back to the threshold
+.TP
+.B \-A, \-\-all
+Every unfinished task (then give only <time>)
+.TP
+.B \-s, \-\-status <list>
+With \-\-all: only these statuses, e.g. running or idle
+.RE
+.SS Editing
+.TP
+.B tmr desc <task> [text...]
+Show or set the description of a task.
+Also: d, description.
+.RS
+.TP
+.B \-\-clear
+Remove the description
+.RE
+.TP
+.B tmr edit <task> <n|aN>
+Fix a session from tmr log: move its start/end, or \-\-delete it.
+Also: ed.
+.RS
+.TP
+.B \-\-start <time>
+New start: 9:00 (that day), \(dq04/12 9:00\(dq, 15m (ago)
+.TP
+.B \-\-end <time>
+New end; also closes a running session
+.TP
+.B \-\-delete
+Delete the session or adjustment
+.RE
+.TP
+.B tmr tag [task] [tags...]
+Tag a task (no task = every tag with its time; filter reports with +tag).
+Also: tags.
+.RS
+.TP
+.B \-r, \-\-remove
+Remove these tags instead
+.TP
+.B \-\-set
+Make these its only tags
+.TP
+.B \-\-clear
+Remove every tag of the task
+.TP
+.B \-s, \-\-status <list>
+Only these statuses: running,paused,idle,finished
+.TP
+.B \-t, \-\-today
+Only time tracked today
+.TP
+.B \-w, \-\-week
+Only time tracked this week
+.TP
+.B \-m, \-\-month
+Only time tracked this month
+.TP
+.B \-l, \-\-last <dur>
+Only the last <dur>, up to now: 1h, 30m, 2d
+.TP
+.B \-\-since <when>
+From: today, yesterday, week, month, 7d, 21/11, 2026\-11\-01, 10:30, \(dq2026\-11\-21 10:30\(dq, 2h (ago)
+.TP
+.B \-\-until <when>
+Up to: a date (includes that whole day) or a time like \-\-since
+.TP
+.B \-\-sort <by>
+status (default), recent, name, time
+.RE
+.TP
+.B tmr rename <task> <new name...>
+Rename a task.
+Also: mv.
+.TP
+.B tmr add <task> <time> [note...]
+Add time to a task, e.g. 1h30m (creates it if needed; \-A = all unfinished).
+.RS
+.TP
+.B \-A, \-\-all
+Every unfinished task (then give only <time> [note])
+.TP
+.B \-s, \-\-status <list>
+With \-\-all: only these statuses, e.g. running or finished
+.RE
+.TP
+.B tmr sub <task> <time> [note...]
+Subtract time from a task (\-A = every unfinished task).
+Also: subtract.
+.RS
+.TP
+.B \-A, \-\-all
+Every unfinished task (then give only <time> [note])
+.TP
+.B \-s, \-\-status <list>
+With \-\-all: only these statuses, e.g. running or finished
+.RE
+.TP
+.B tmr delete [task|filter]
+Delete tasks by name, status or range (asks first).
+Also: del, rm.
+.RS
+.TP
+.B \-\-all
+Delete every task
+.TP
+.B \-y, \-\-yes
+Do not ask for confirmation
+.TP
+.B \-s, \-\-status <list>
+Only these statuses: running,paused,idle,finished
+.TP
+.B \-t, \-\-today
+Only tasks that started today
+.TP
+.B \-w, \-\-week
+Only tasks that started this week
+.TP
+.B \-m, \-\-month
+Only tasks that started this month
+.TP
+.B \-l, \-\-last <dur>
+Only tasks that started in the last <dur>: 1h, 30m, 2d
+.TP
+.B \-\-since <when>
+Only tasks that started from: a date, 10:30, \(dq2026\-11\-21 10:30\(dq, 2h (ago)
+.TP
+.B \-\-until <when>
+Only tasks that started up to: a date (whole day) or a time
+.TP
+.B \-\-sort <by>
+status (default), recent, name, time
+.RE
+.TP
+.B tmr undo [n]
+Undo the last change, or the last n (run again to go further back).
+.TP
+.B tmr redo [n]
+Redo what undo undid.
+.TP
+.B tmr history 
+The changes you can undo and redo, newest first.
+Also: hist.
+.RS
+.TP
+.B \-\-json
+Machine\-readable output
+.RE
+.SS Setup
+.TP
+.B tmr config [key] [value]
+Show or change settings.
+Also: configure, configuration.
+.RS
+.TP
+.B \-\-unset
+Reset the key to its default
+.TP
+.B \-\-json
+Machine\-readable output
+.RE
+.TP
+.B tmr doctor 
+Check the data file, its lock and history, and the terminal; changes nothing.
+.TP
+.B tmr import [file]
+Import tasks from the old \(gatimer\(ga (time\-tracker\-cli).
+.RS
+.TP
+.B \-n, \-\-dry\-run
+Show what would be imported
+.TP
+.B \-\-force
+Overwrite tasks that already exist
+.RE
+.TP
+.B tmr completion [zsh|bash|fish]
+Print a shell completion script.
+.SH GLOBAL OPTIONS
+.TP
+.B \-h, \-\-help
+Help, for tmr or for a command.
+.TP
+.B \-V, \-\-version
+Print the version and exit.
+.TP
+.B \-\-color, \-\-no\-color
+Colour the output, or do not, whatever the setting and the terminal.
+.SH SETTINGS
+Set with
+.BR "tmr config key value" .
+.TP
+.B exclusive
+Starting a task pauses every other running task. Default: false.
+.TP
+.B dateFormat
+How dates are shown and parsed. Default: dd/mm.
+.TP
+.B rate
+Default hourly rate for reports (0 = off). Default: 0.
+.TP
+.B currency
+Currency symbol for amounts. Default: $.
+.TP
+.B round
+Round each task up in reports, e.g. 15m (empty = off). Default: empty.
+.TP
+.B warnAfter
+Flag a timer that has run this long without a pause (forgotten?), e.g. 12h (empty = off). Default: 12h.
+.TP
+.B threshold
+Hours each task should get: Missing column, deadline forecasts, [flag] once reached, e.g. 8h (empty = off). Default: empty.
+.TP
+.B workHours
+Deadline forecasts only count these hours of each day, e.g. 09:00\-18:00 (empty = all day). Default: empty.
+.TP
+.B parallel
+Tasks you work on at once, for deadline forecasts; auto = the timers running now (1 = one after another). Default: auto.
+.TP
+.B color
+Colored output. Default: auto.
+.TP
+.B theme
+Colour theme of tmr ui and printed output (empty = dark, or mono under NO_COLOR). Default: empty.
+.TP
+.B cards
+Cards: a border, or a background barely off the terminal\(aqs. Default: bordered.
+.SH FILES
+.TP
+.I ~/.config/tmr/db.json
+The tasks and settings, as plain JSON that only you can read.
+.TP
+.I ~/.config/tmr/db.json.bak
+The version before the last change.
+.TP
+.I ~/.config/tmr/history/
+The versions before the last 100 changes, for
+.B tmr undo
+and
+.BR "tmr redo" .
+.TP
+.I ~/.config/tmr/crash\-*.txt
+Written if tmr ui crashes: the stack, to attach to a report.
+.SH ENVIRONMENT
+.TP
+.B TMR_HOME
+The data folder, instead of
+.IR ~/.config/tmr .
+.TP
+.B XDG_CONFIG_HOME
+The folder that holds tmr\(aqs, instead of
+.IR ~/.config .
+.TP
+.B NO_COLOR
+No colour.
+.TP
+.B FORCE_COLOR
+Colour even when the output is not a terminal.
+.TP
+.B COLUMNS
+The width to fit the output in; without it, output to a pipe is as wide as it needs.
+.SH EXIT STATUS
+0 on success, 1 for a mistake you can fix (an unknown task, a time that makes
+no sense), 2 for a bug in tmr.
+.SH EXAMPLES
+.TP
+.B tmr start api \(dqREST work\(dq +acme
+Start a timer, creating the task if it is new.
+.TP
+.B tmr pause \-\-at 20m
+Pause everything, as of 20 minutes ago.
+.TP
+.B tmr report +acme \-\-month \-\-rate 80 \-\-round 15m
+What to bill a client this month.
+.TP
+.B tmr due api \(dqfri 18:00\(dq
+Give it a deadline, and say whether it will fit.
+.TP
+.B tmr sheet \-f csv \-o week.csv
+This week, hours per task and day, for a spreadsheet.
+.TP
+.B tmr ui \-\-demo
+Look around the app with made\-up tasks.
+.SH SEE ALSO
+.BR grove (1),
+.BR harbor (1),
+.BR pulse (1)

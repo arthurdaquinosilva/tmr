@@ -26,5 +26,5 @@ body:
   - type: input
     id: env
     attributes:
-      label: OS, terminal and Node version
-      placeholder: macOS 14, iTerm2, Node 24.1
+      label: OS and terminal
+      placeholder: macOS 27, iTerm2 (tmr doctor says more)

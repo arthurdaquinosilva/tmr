@@ -1,0 +1,47 @@
+# tmr: a time tracker for the terminal.
+# https://github.com/arthurdaquinosilva/tmr
+class Tmr < Formula
+  desc "Time tracker for the terminal, with reports, timesheets and deadlines"
+  homepage "https://github.com/arthurdaquinosilva/tmr"
+  license "MIT"
+
+  on_macos do
+    on_arm do
+      url "https://github.com/arthurdaquinosilva/tmr/releases/download/v@VERSION@/tmr-darwin-arm64"
+      sha256 "@darwin-arm64@"
+    end
+    on_intel do
+      url "https://github.com/arthurdaquinosilva/tmr/releases/download/v@VERSION@/tmr-darwin-amd64"
+      sha256 "@darwin-amd64@"
+    end
+  end
+
+  on_linux do
+    on_arm do
+      url "https://github.com/arthurdaquinosilva/tmr/releases/download/v@VERSION@/tmr-linux-arm64"
+      sha256 "@linux-arm64@"
+    end
+    on_intel do
+      url "https://github.com/arthurdaquinosilva/tmr/releases/download/v@VERSION@/tmr-linux-amd64"
+      sha256 "@linux-amd64@"
+    end
+  end
+
+  resource "man" do
+    url "https://raw.githubusercontent.com/arthurdaquinosilva/tmr/v@VERSION@/docs/tmr.1"
+    sha256 "@man@"
+  end
+
+  def install
+    bin.install Dir["tmr-*"].first => "tmr"
+    resource("man").stage { man1.install "tmr.1" }
+    generate_completions_from_executable(bin/"tmr", "completion")
+  end
+
+  test do
+    ENV["TMR_HOME"] = testpath
+    assert_match version.to_s, shell_output("#{bin}/tmr --version")
+    system bin/"tmr", "start", "brew test"
+    assert_match "brew test", shell_output("#{bin}/tmr status --short")
+  end
+end
