@@ -35,6 +35,7 @@ class Tmr < Formula
   def install
     bin.install Dir["tmr-*"].first => "tmr"
     resource("man").stage { man1.install "tmr.1" }
+    chmod 0755, bin/"tmr" # a download is not executable, and the next line runs it
     generate_completions_from_executable(bin/"tmr", "completion")
   end
 
