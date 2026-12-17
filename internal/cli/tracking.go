@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"cmp"
 	"slices"
 	"strconv"
 	"strings"
@@ -153,53 +154,60 @@ func renderStatus(c *Ctx) string {
 		}
 		return out.Card("Now", info, lines, c.Term())
 	}
-	type line struct {
-		row     []string
-		session string
-		details []string
-	}
-	var lines []line
-	for _, t := range tasks {
-		session := out.Muted("last active " + when.Ago(c.Now.Sub(t.LastActivity(c.Now))))
-		if s := t.Open(); s != nil {
-			session = out.Good("▶ "+when.Clock(s.Dur(c.Now, nil))) + out.Muted(" since "+track.ClockOrDate(s.Start, c.Now, cfg))
-		}
-		forecast := ""
-		if f := plan[t]; f != nil {
-			forecast = track.Summary(f)
-			if f.HasDue() {
-				forecast = out.Muted("due "+c.stamp(f.Due)+" · ") + forecast
-			}
-		}
-		lines = append(lines, line{session: session, details: []string{forecast, track.Tags(t, false), out.Muted(t.Description)},
-			row: []string{out.Muted(t.Ref()), out.StatusBadge(t.Status()), t.Key, track.Dur(t.Total(c.Now, nil), cfg, t, false)}})
-	}
-	// The session has a column of its own when there is room, else it leads
-	// the details below the task.
-	tbl := out.Table{Title: "Now", Info: info, Footer: footer, UnderAt: 2, Columns: []out.Column{
+	tbl := out.Table{Title: "Now", Info: info, Footer: footer, Columns: []out.Column{
 		{Header: "ID", Align: out.Right},
 		{Header: "Status", Compact: iconOnly},
 		{Header: "Task", Max: 32, Flex: true},
 		{Header: "Session"},
 		{Header: "Total", Align: out.Right},
+		{Header: "Missing", Align: out.Right, Drop: 2},
+		{Header: "Due", Drop: 4},
+		{Header: "Left", Align: out.Right, Drop: 5},
+		{Header: "Forecast", Drop: 1},
+		{Header: "Tags", Drop: 3},
+		{Header: "Description", Max: 40, Drop: 6},
 	}}
-	for _, l := range lines {
-		tbl.Rows = append(tbl.Rows, slices.Insert(slices.Clone(l.row), 3, l.session))
-		tbl.Under = append(tbl.Under, filled(l.details))
-	}
-	if !tbl.Fits(c.Term()) {
-		tbl.Columns = slices.Delete(tbl.Columns, 3, 4)
-		for i, l := range lines {
-			tbl.Rows[i] = l.row
-			tbl.Under[i] = filled(append([]string{l.session}, l.details...))
+	empty := map[string]bool{"Missing": true, "Due": true, "Left": true, "Forecast": true, "Tags": true, "Description": true}
+	for _, t := range tasks {
+		session := out.Muted(when.Ago(c.Now.Sub(t.LastActivity(c.Now))))
+		if s := t.Open(); s != nil {
+			session = out.Good("▶ "+when.Clock(s.Dur(c.Now, nil))) + out.Muted(" since "+track.ClockOrDate(s.Start, c.Now, cfg))
 		}
+		row := []string{out.Muted(t.Ref()), out.StatusBadge(t.Status()), t.Key, session, track.Dur(t.Total(c.Now, nil), cfg, t, false)}
+		extra := map[string]string{"Tags": track.Tags(t, false), "Description": out.Muted(t.Description)}
+		if f := plan[t]; f != nil && f.HasDue() {
+			extra["Due"] = c.stamp(f.Due)
+			extra["Forecast"] = track.ShortVerdict(f)
+			if f.HasTarget {
+				extra["Missing"] = track.Missing(t, cfg, c.Now, false)
+			}
+			if f.HasAvailable && f.State != model.Overdue {
+				extra["Left"] = track.Left(f, false)
+			}
+		}
+		for _, col := range tbl.Columns[len(row):] {
+			v := extra[col.Header]
+			if v == "" {
+				v = out.Muted("—")
+			} else {
+				empty[col.Header] = false
+			}
+			row = append(row, v)
+		}
+		tbl.Rows = append(tbl.Rows, row)
 	}
-	return tbl.Render(c.Term())
-}
-
-// filled is pieces without the empty ones.
-func filled(pieces []string) []string {
-	return slices.DeleteFunc(slices.Clone(pieces), func(p string) bool { return p == "" })
+	// One line per task: columns nobody uses go, then the least important
+	// ones until the rest fit. Too narrow even so, records show everything.
+	tbl = dropEmpty(tbl, empty)
+	fit := tbl
+	for !fit.Fits(c.Term()) {
+		last := slices.MaxFunc(fit.Columns, func(a, b out.Column) int { return cmp.Compare(a.Drop, b.Drop) })
+		if last.Drop == 0 {
+			return tbl.Render(c.Term())
+		}
+		fit = dropEmpty(fit, map[string]bool{last.Header: true})
+	}
+	return fit.Render(c.Term())
 }
 
 // iconOnly is a Status column's compact form: just its icon.

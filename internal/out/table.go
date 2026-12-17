@@ -48,25 +48,13 @@ type Table struct {
 	Above       []string // lines above the column titles, wrapped to the width
 	Columns     []Column
 	Rows        [][]string // a nil row leaves a blank line between groups
-	// Under holds, for each row, pieces of detail set below it from the
-	// UnderAt column on, as many to a line as fit. May be nil.
-	Under   [][]string
-	UnderAt int
-	Footer  [][2]string
+	Footer      [][2]string
 }
 
 // Fits reports whether the table can print as rows in term cells, its columns
 // compact if need be, rather than as records.
 func (t Table) Fits(term int) bool {
 	return term <= 0 || sum(t.widths(true))+cardChrome() <= term
-}
-
-// under is row i's details, flowed into lines of at most w cells.
-func (t Table) under(i, w int) []string {
-	if i >= len(t.Under) || len(t.Under[i]) == 0 {
-		return nil
-	}
-	return Flow(t.Under[i], 0, w)
 }
 
 // gap is the whitespace between columns, as in tmr ui.
@@ -190,17 +178,6 @@ func (t Table) Render(term int) string {
 			}
 		}
 	}
-	lead := 0
-	for _, cw := range w[:t.UnderAt] {
-		lead += cw + gap
-	}
-	for i := range t.Under { // details widen the card, up to the terminal
-		want := lead + Width(strings.Join(t.under(i, 0), ""))
-		if term > 0 {
-			want = min(want, term-cardChrome())
-		}
-		inner = max(inner, want)
-	}
 	// Columns take what the footer added, in their flex column (or the last).
 	if extra := inner - sum(w); extra > 0 && len(w) > 0 {
 		at := slices.IndexFunc(t.Columns, func(c Column) bool { return c.Flex })
@@ -212,19 +189,12 @@ func (t Table) Render(term int) string {
 
 	body := t.above(inner)
 	body = append(body, t.line(w, func(i int) string { return Muted(head(t.Columns[i], compact)) }, false))
-	indent := 0
-	for _, cw := range w[:t.UnderAt] {
-		indent += cw + gap
-	}
-	for i, r := range t.Rows {
+	for _, r := range t.Rows {
 		if r == nil {
 			body = append(body, "")
 			continue
 		}
 		body = append(body, t.row(w, r, compact)...)
-		for _, l := range t.under(i, inner-indent) {
-			body = append(body, strings.Repeat(" ", indent)+l)
-		}
 	}
 	body = append(body, t.footer(inner)...)
 	return box(t.Title, t.Info, body, inner)
@@ -401,7 +371,7 @@ func (t Table) records(term int) string {
 	}
 	body := t.above(inner)
 	first := true
-	for ri, r := range t.Rows {
+	for _, r := range t.Rows {
 		if r == nil {
 			continue
 		}
@@ -418,9 +388,6 @@ func (t Table) records(term int) string {
 				}
 				body = append(body, strings.TrimRight(Pad(label, labelW, Right)+strings.Repeat(" ", gap)+Clip(part, valueW), " "))
 			}
-		}
-		for _, l := range t.under(ri, valueW) {
-			body = append(body, strings.Repeat(" ", labelW+gap)+l)
 		}
 	}
 	if cols != nil {
