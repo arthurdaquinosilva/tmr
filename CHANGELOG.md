@@ -3,7 +3,7 @@
 All notable changes to this project are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project uses [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [2.0.1] - 2026-12-17
 
 ### Changed
 
@@ -373,6 +373,7 @@ First release.
 - Shell completion for zsh and bash, covering commands and task names.
 - Safe storage: atomic writes, a lock against concurrent runs, data validation, schema versioning, and a data file only your user can read.
 
+[2.0.1]: https://github.com/arthurdaquinosilva/tmr/releases/tag/v2.0.1
 [2.0.0]: https://github.com/arthurdaquinosilva/tmr/releases/tag/v2.0.0
 [1.9.0]: https://github.com/arthurdaquinosilva/tmr/releases/tag/v1.9.0
 [1.8.1]: https://github.com/arthurdaquinosilva/tmr/releases/tag/v1.8.1
