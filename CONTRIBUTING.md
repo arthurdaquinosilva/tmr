@@ -1,49 +1,42 @@
 # Contributing to tmr
 
-Thanks for helping. tmr is small on purpose: a few files, no runtime dependencies, Node ≥ 22.
+Thanks for helping. tmr aims to be quick to use, never to lose data, and to explain what it shows.
 
-## Setup
-
-```sh
-git clone git@github.com:arthurdaquinosilva/tmr.git && cd tmr
-npm install          # dev tools only: ESLint and TypeScript
-npm link             # makes `tmr` run your working copy
-```
-
-Use a scratch data folder so you never touch your real timers:
+## Getting started
 
 ```sh
-TMR_HOME=/tmp/tmr-dev tmr start test
+make run              # build, and open the app with made-up tasks
+make check            # gofmt + vet + tests: run before every commit
+TMR_HOME=/tmp/tmr-dev ./bin/tmr start test   # never try things on your real timers
 ```
+
+Go 1.26 or newer (go.mod asks for the 1.27.5 toolchain, which go fetches). The UI kit,
+[tuikit](https://github.com/arthurdaquinosilva/tuikit), is an ordinary public module. To change tmr and tuikit
+together, check tuikit out next to tmr and run `go work init . ../tuikit` (go.work is not committed).
+
+## How the code is laid out
+
+- `internal/when`: parses and formats durations, dates, deadlines and working hours. Pure and fuzzed.
+- `internal/model`: tasks, sessions and settings, and the deadline forecast. A task's status is worked out, never stored.
+- `internal/store`: reads, checks and atomically writes `db.json`; the lock; the undo history. Fuzzed.
+- `internal/track`: what commands and the app share: finding tasks, filters, timesheets, and the actions.
+- `internal/out`: printed cards and tables that fit any width, and what each colour means.
+- `internal/cli`: the command table (`commands.go`), and what each command does. Help, completion and the man page come
+  from the table.
+- `internal/ui`: `tmr ui`. It only reads the data; to change it, it runs tmr commands.
+
+## Making a change
+
+- **Never lose data.** Writes go through `Store.Save`, under the lock. A change to the file format bumps
+  `store.SchemaVersion` and gets a fixture: see `internal/store/testdata/README.md`.
+- **Machine-readable output is an API.** Don't rename or reorder JSON fields or CSV columns; add new ones at the end.
+- **Errors say what to do next**, ideally with the exact command.
+- **Tests run at a fixed time** (`setup` in `internal/cli`, `open` in `internal/ui`), never at the time of day.
+- **UI.** Follow tuikit's DESIGN.md. Every view must fill every terminal size in every theme (`frametest`), and mono
+  must stay readable. Look at the result with `make frames` and `make screenshots`.
+- **Commands and options** go in the table; then run `make man`.
 
 ## Before you open a pull request
 
-```sh
-npm run verify       # lint + type check + tests: the same as CI
-```
-
-- **Add a test** for every fix and feature. Most tests drive the real CLI (`test/cli.test.js`); pure date and time logic is in `test/time.test.js` and `test/dst.test.js`.
-- **Tests must not depend on the clock.** Use fixed past dates (`--at "2026-11-03 09:00"`, `--since 2026-11-02`) instead of "today" or "tomorrow", which change with the time of day.
-- **Update `CHANGELOG.md`** under a new version heading, and the README if the behaviour people see changes.
-
-## Where things are
-
-| Path | What |
-| --- | --- |
-| `src/cli.js` | Command table (names, options, help) and the entry point |
-| `src/commands/` | One file per area: tracking, status, reports, sheet, planning, editing, setup; `shared.js` has lookup, filters and forecasts |
-| `src/tasks.js` | The task model. Status is derived from the data, never stored |
-| `src/store.js` | Reading, validating and atomically writing `db.json`; the lock; undo history |
-| `src/time.js` | Parsing and formatting durations, dates and deadlines |
-| `src/ui.js` | Colors, width-aware text, and the box table that fits the terminal |
-
-## Rules of thumb
-
-- **Never lose data.** Writes go through `save()` (atomic, locked, undoable). A change to the file format bumps `SCHEMA_VERSION` and gets a fixture: see `test/fixtures/README.md`.
-- **Machine-readable output is an API.** Don't rename or reorder JSON fields or CSV columns; add new ones at the end.
-- **No runtime dependencies.** Node's standard library covers what tmr needs.
-- **Errors say what to do next**, ideally with the exact command.
-
-## Releasing (maintainers)
-
-Bump `version` in `package.json`, update the install commands in the README, add the dated `CHANGELOG.md` entry, commit, then `git tag -a vX.Y.Z -m "tmr X.Y.Z" && git push origin main vX.Y.Z`. The release workflow checks the tag matches, runs the tests and publishes the release with notes from the changelog.
+`make check` and `make lint` pass, the changelog says what changed for users, and the screenshots are regenerated if a
+view changed.

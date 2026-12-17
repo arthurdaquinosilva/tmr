@@ -3,6 +3,31 @@
 All notable changes to this project are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project uses [Semantic Versioning](https://semver.org/).
 
+## [2.0.0] - 2026-12-17
+
+tmr 2.0 is a rewrite in Go on [tuikit](https://github.com/arthurdaquinosilva/tuikit), the interface tmr now shares with pulse, grove and harbor. Commands, options, JSON, CSV and Markdown are the same, and so are the data file, the settings and the undo history: 1.24 and 2.0 can even use them side by side.
+
+### Added
+
+- `tmr ui`, a full-screen app with five views: Now, Report, Timesheet, Deadlines and Learn. It starts, pauses, edits, deletes and undoes, with keys or the mouse. `--demo` opens it with made-up tasks.
+- `tmr doctor` checks the data file, its copies, the lock and the terminal, and changes nothing.
+- Themes (`tmr config theme`: dark, light, colorblind, mono) and card styles (`tmr config cards`: bordered, filled), for the app and for what commands print.
+- `tmr tag <task> --set` replaces a task's tags.
+- Completion for fish, and completion of options and settings in every shell.
+- A man page, static binaries for macOS and Linux, and a Homebrew formula. Node is no longer needed.
+
+### Changed
+
+- Reports, the status, timesheets and logs print in cards. `tmr status` sets a task's forecast, tags and description below it.
+- `--watch` opens the app on the matching view, instead of redrawing the printed one.
+- `pause`, `resume` and `cancel` refuse a second task name, instead of ignoring it.
+- A date that does not exist, such as 31/02, is refused instead of becoming 3 March.
+- The data file is flushed to the disk before it replaces the old one, so a power cut cannot leave an empty file.
+
+### Removed
+
+- The npm package, and with it Windows: releases are for macOS and Linux. On Windows, use WSL or stay on 1.24.
+
 ## [1.24.0] - 2026-12-06
 
 ### Added
@@ -342,6 +367,7 @@ First release.
 - Shell completion for zsh and bash, covering commands and task names.
 - Safe storage: atomic writes, a lock against concurrent runs, data validation, schema versioning, and a data file only your user can read.
 
+[2.0.0]: https://github.com/arthurdaquinosilva/tmr/releases/tag/v2.0.0
 [1.9.0]: https://github.com/arthurdaquinosilva/tmr/releases/tag/v1.9.0
 [1.8.1]: https://github.com/arthurdaquinosilva/tmr/releases/tag/v1.8.1
 [1.8.0]: https://github.com/arthurdaquinosilva/tmr/releases/tag/v1.8.0

@@ -1,53 +1,93 @@
-name: CI
+name: ci
 
 on:
   push:
     branches: [main]
   pull_request:
+  schedule:
+    - cron: "17 5 * * 1" # weekly: new Go vulnerabilities, longer fuzzing
 
 permissions:
   contents: read
 
 jobs:
-  lint:
-    name: Lint and type check
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 24
-          cache: npm
-      - run: npm ci
-      - run: npm run lint
-      - run: npm run typecheck
-
   test:
-    name: Node ${{ matrix.node }} on ${{ matrix.os }}
-    runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest]
-        node: [22, 24, 26]
-        include:
-          - os: macos-latest
-            node: 24
-          - os: windows-latest
-            node: 24
+        os: [macos-latest, ubuntu-latest, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
         with:
-          node-version: ${{ matrix.node }}
-      - run: npm test
-      - name: Smoke test the CLI
-        shell: bash
+          go-version-file: go.mod
+      - name: gofmt
+        run: test -z "$(gofmt -l .)"
+      - name: vet
+        run: go vet ./...
+      - name: test
+        run: go test -race ./...
+      - name: build
+        run: make build
+      - name: use it
         env:
           TMR_HOME: ${{ runner.temp }}/tmr
         run: |
-          node bin/tmr.js --version
-          node bin/tmr.js start "CI task" "smoke test"
-          node bin/tmr.js report
-          node bin/tmr.js finish
-          node bin/tmr.js export -f csv
+          ./bin/tmr --version
+          ./bin/tmr start "CI task" "smoke test"
+          ./bin/tmr report
+          ./bin/tmr finish
+          ./bin/tmr export -f csv
+          ./bin/tmr doctor
+
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - name: staticcheck
+        run: go run honnef.co/go/tools/cmd/staticcheck@latest ./...
+      - name: man page
+        run: sudo apt-get install -y mandoc >/dev/null && mandoc -T lint -W warning docs/tmr.1
+
+  vuln:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          # The newest patch release: govulncheck reports standard-library
+          # issues fixed in it, which is what users should build with.
+          go-version: stable
+          check-latest: true
+      - name: govulncheck
+        run: go run golang.org/x/vuln/cmd/govulncheck@latest ./...
+
+  fuzz:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - name: fuzz every parser
+        run: make fuzz FUZZTIME=${{ github.event_name == 'schedule' && '5m' || '15s' }}
+      - name: keep failing inputs
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: fuzz-corpus
+          path: internal/*/testdata/fuzz
+
+  dist:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - name: cross-compile every release binary
+        run: make dist
